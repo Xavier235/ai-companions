@@ -1250,26 +1250,25 @@ function previewVoice(){
  speakText(previewLine(c),c,'preview:'+c.id);
 }
 let chosenCustomPortrait=null, customTraitSet=new Set();
-function renderCustomise(){
+function renderCustomise(keep){
  if(!current)return;
- chosenCustomPortrait=null;
- customTraitSet=new Set(traitsOf(current).filter(x=>TRAIT_LABELS[x]));
+ if(!keep){chosenCustomPortrait=null;customTraitSet=new Set(traitsOf(current).filter(x=>TRAIT_LABELS[x]));}
  const grid=$('#customLookGrid'); if(grid){
   const pool=LOOK_POOL[current.role]||LOOK_POOL.girlfriend;
-  const cur=portraitFor(current);
+  const cur=chosenCustomPortrait||portraitFor(current);
   grid.innerHTML=pool.map(f=>{const src=PORTRAIT_DIR+f;const label=f.replace('.jpg','').replace(/-/g,' ');
    return '<button type="button" class="lookBtn" role="radio" aria-checked="'+(cur===src)+'" data-customlook="'+src+'" aria-label="Look: '+esc(label)+'"><img decoding="async" src="'+src+'" alt="" loading="lazy"><span>'+esc(label)+'</span></button>'}).join('');
-  grid.querySelectorAll('[data-customlook]').forEach(b=>b.addEventListener('click',()=>{chosenCustomPortrait=b.dataset.customlook;renderCustomise();}));
+  grid.querySelectorAll('[data-customlook]').forEach(b=>b.addEventListener('click',()=>{chosenCustomPortrait=b.dataset.customlook;renderCustomise(true);}));
  }
  const tc=$('#customTraits'); if(tc){
   tc.innerHTML=Object.keys(TRAIT_LABELS).map(k=>'<button type="button" class="profileBtn" data-ctrait="'+k+'" role="checkbox" aria-checked="'+customTraitSet.has(k)+'">'+TRAIT_LABELS[k]+'</button>').join('');
-  tc.querySelectorAll('[data-ctrait]').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.ctrait;if(customTraitSet.has(k))customTraitSet.delete(k);else customTraitSet.add(k);renderCustomise();}));
+  tc.querySelectorAll('[data-ctrait]').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.ctrait;if(customTraitSet.has(k))customTraitSet.delete(k);else customTraitSet.add(k);renderCustomise(true);}));
  }
- const bs=$('#customBackstory'); if(bs)bs.value=current.backstory||'';
+ if(!keep){const bs=$('#customBackstory'); if(bs)bs.value=current.backstory||'';
  const vb=$('#customVibe'); if(vb)vb.value=current.vibe||'';
  const ac=$('#customAccent'); if(ac)ac.value=current.accentOverride||'';
  const vs=$('#customVoiceStyle'); if(vs)vs.value=current.voiceStyle||'';
- const st=$('#customStatus'); if(st)st.textContent='';
+ const st=$('#customStatus'); if(st)st.textContent='';}
 }
 function saveCustomise(){
  if(!current)return;

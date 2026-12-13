@@ -86,11 +86,21 @@ function pickVoice(c){
   if(!voices.length) return null;
   const en=voices.filter(v=>/^en/i.test(v.lang||''));
   const pool=en.length?en:voices;
-  const fem=/female|zira|aria|jenny|samantha|victoria|karen|moira|tessa|veena|fiona|google uk english female/i;
-  const masc=/male|david|guy|christopher|eric|daniel|arthur|fred|binary|google uk english male/i;
   const wantFem=c && c.role==='girlfriend';
-  const hit=pool.find(v=>wantFem?fem.test(v.name):masc.test(v.name));
-  return hit||pool.find(v=>/en[-_](NG|GB|US)/i.test(v.lang||''))||pool[0];
+  const isFemaleVoice=v=>/female|zira|eva|aria|jenny|samantha|victoria|karen|moira|tessa|veena|fiona|serena|allison|ava/i.test(v.name||'');
+  const isMaleVoice=v=>!isFemaleVoice(v)&&/male|david|guy|christopher|eric|daniel|arthur|fred|george|brian|alex|thomas/i.test(v.name||'');
+  const gendered=v=>wantFem?isFemaleVoice(v):isMaleVoice(v);
+  const isGoogle=v=>/^google/i.test(v.name||'');
+  const isMicrosoft=v=>/^microsoft/i.test(v.name||'');
+  const googleGendered=pool.find(v=>isGoogle(v)&&gendered(v));
+  if(googleGendered) return googleGendered;
+  const localGendered=pool.find(v=>gendered(v)&&!isMicrosoft(v));
+  if(localGendered) return localGendered;
+  const googleUS=pool.find(v=>isGoogle(v)&&/en[-_]us/i.test(v.lang||''));
+  if(googleUS) return googleUS;
+  const msGendered=pool.find(v=>gendered(v)&&isMicrosoft(v));
+  if(msGendered) return msGendered;
+  return pool.find(v=>/en[-_](NG|GB|US)/i.test(v.lang||''))||pool[0];
  }catch(e){return null}
 }
 function stopVoice(){
@@ -101,15 +111,17 @@ function speakText(text,c,key){
  if(!('speechSynthesis' in window)||!window.SpeechSynthesisUtterance) return false;
  try{
   window.speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(String(text||'').trim());
   const prof=voiceProfile(c);
-  const v=pickVoice(c);
-  if(v){u.voice=v;u.lang=v.lang;}
-  u.pitch=prof.pitch; u.rate=prof.rate; u.volume=1;
   speakingKey=key||('say-'+Date.now());
-  u.onend=()=>{speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true);};
-  u.onerror=()=>{speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true);};
-  window.speechSynthesis.speak(u);
+  const attempt=(assignedVoice,retried)=>{
+   const u=new SpeechSynthesisUtterance(String(text||'').trim());
+   if(assignedVoice){u.voice=assignedVoice;u.lang=assignedVoice.lang;}
+   u.pitch=prof.pitch; u.rate=prof.rate; u.volume=1;
+   u.onend=()=>{speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true);};
+   u.onerror=()=>{ if(!retried){ attempt(null,true); updateVoiceUI(); return; } speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true); };
+   window.speechSynthesis.speak(u);
+  };
+  attempt(pickVoice(c),false);
   updateVoiceUI();
   return true;
  }catch(e){speakingKey=null;return false}

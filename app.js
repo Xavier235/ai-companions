@@ -113,12 +113,13 @@ function speakText(text,c,key){
   window.speechSynthesis.cancel();
   const prof=voiceProfile(c);
   speakingKey=key||('say-'+Date.now());
+  const myKey=speakingKey;
   const attempt=(assignedVoice,retried)=>{
    const u=new SpeechSynthesisUtterance(String(text||'').trim());
    if(assignedVoice){u.voice=assignedVoice;u.lang=assignedVoice.lang;}
    u.pitch=prof.pitch; u.rate=prof.rate; u.volume=1;
    u.onend=()=>{speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true);};
-   u.onerror=()=>{ if(!retried){ attempt(null,true); updateVoiceUI(); return; } speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true); };
+   u.onerror=(e)=>{ const err=(e&&e.error)||''; if(!retried&&err==='synthesis-failed'&&speakingKey===myKey){ attempt(null,true); updateVoiceUI(); return; } if(speakingKey===myKey){speakingKey=null;} updateVoiceUI(); if(current) renderThread(current,true); };
    window.speechSynthesis.speak(u);
   };
   attempt(pickVoice(c),false);

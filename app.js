@@ -159,10 +159,13 @@ let companions=[...STARTERS,...(saved.companions||[])];
 let threads=saved.threads||{};
 const savedNotes=saved.notes||{};
 companions.forEach(c=>{if(savedNotes[c.id]&&savedNotes[c.id].length)c.notes=savedNotes[c.id];});
+const savedMoods=saved.moods||{};
+companions.forEach(c=>{if(savedMoods[c.id])c.mood=savedMoods[c.id];});
 STARTERS.forEach(s=>{ if(!threads[s.id]) threads[s.id]=[{from:'them',text:s.greet,at:Date.now()}] });
-function persist(){ try{const notes={};companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes});localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads,notes}))}catch(e){} }
+function persist(){ try{const notes={},moods={};companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes;if(c.mood)moods[c.id]=c.mood});localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads,notes,moods}))}catch(e){} }
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function hearts(n){const f=Math.min(5,1+Math.floor(Math.max(0,n-1)/6));return '♥'.repeat(f)+'♡'.repeat(5-f)}
+function heartsFor(c){const msgs=threads[c.id]||[];const user=msgs.filter(m=>m.from==='me').length;const score=user+(c.notes||[]).length*3;const f=Math.min(5,1+Math.floor(score/6));return '♥'.repeat(f)+'♡'.repeat(5-f)}
 function initial(c){return (c.name||'?').trim().charAt(0).toUpperCase()||'?'}
 function renderLooks(){
  const grid=$('#lookGrid'); if(!grid) return;
@@ -209,7 +212,7 @@ function renderCast(){
   const src=portraitFor(c);
   return `<button type="button" class="card" data-open="${c.id}" aria-label="Chat with ${esc(c.name)}, ${c.role}, ${typeByKey(c.type).label}">
    ${src?`<img class="cardPhoto" src="${src}" alt="${esc(c.name)} portrait" loading="lazy">`:`<span class="cardFace ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>`}
-   <span class="cardBody"><strong>${esc(c.name)} ${hearts(msgs.length)}</strong>
+   <span class="cardBody"><strong>${esc(c.name)} ${heartsFor(c)}</strong>
    <span>${c.role==='girlfriend'?'Girlfriend':'Boyfriend'} · ${typeByKey(c.type).label}</span>
    <span>${esc(c.vibe)}</span><span>🔊 ${esc(voiceProfile(c).label)} voice</span>${last?`<em>${esc(last.text)}</em>`:''}</span></button>`}).join('')
   :'<p class="hint">No companions of that type yet — create your own above.</p>';
@@ -261,9 +264,33 @@ function detailFrom(text){
 }
 function contentWords(text){const stop=new Set('the and for you are was were have has had that this with from about what when where your yours mine really just like love feel felt today tomorrow because then than there here very much some any ask tell know think want need going went come came make made'.split(' '));return String(text||'').toLowerCase().match(/[a-z][a-z'-]{2,}/g)?.filter(w=>w.length>3&&!stop.has(w))||[]}
 const FLAVOR={'warm-playful':'Come here, tell me properly.','calm-thoughtful':'Take your time with it — I am listening properly.','sweet-shy':'Tell me slowly, okay? I want every bit.','funny-bold':'Go on then — entertain me properly.','steady-protective':'Talk to me — we will straighten it out together.','romantic-poet':'Tell it to me like a story — I will hold every line.','cheeky-flirty':'Go on then, keep me hooked...','quiet-listener':'I am here. Keep going.'};
+function emotionOf(low){
+ if(/nervous|anxious|worried|scared|afraid|panic/.test(low))return 'worried';
+ if(/sad|cry|lonely|hurt|depressed|overwhelmed|bad day/.test(low))return 'sad';
+ if(/proud|i won|i did it|great news|excited|happy|amazing|fantastic/.test(low))return 'proud';
+ if(/tired|sleepy|exhausted|no sleep/.test(low))return 'tired';
+ if(/angry|furious|frustrated|annoyed|fed up/.test(low))return 'angry';
+ if(/sick|ill|headache|fever|unwell/.test(low))return 'sad';
+ if(/miss you|love you|i love|beautiful|handsome/.test(low))return 'missed';
+ return null;
+}
+const MOOD_OF={worried:'still a little worried about you',sad:'carrying how heavy today felt for you',proud:'proud of you and still smiling about it',tired:'thinking you really need real rest',angry:'still solidly on your side about what annoyed you',missed:'missing you more than I usually admit'};
+const CONN_ASKS={
+ 'warm-playful':['Tell me the honest version of your day — the part you would only tell me.','What is one thing on your mind right now that you keep coming back to?','How is your heart really doing today, love?'],
+ 'calm-thoughtful':['What has been sitting with you heaviest today?','Tell me about your day slowly — what part stayed with you?','How are you feeling underneath all the busy stuff?'],
+ 'sweet-shy':['Um... how is your heart today? You can tell me softly.','What made you smile today, even a tiny bit?','Tell me one small thing about your day — I want to know you better.'],
+ 'funny-bold':['Okay real talk: how is my favourite person actually doing today?','Give me the headline of your day — then the messy details.','What is the one thing you keep thinking about today? Spill.'],
+ 'steady-protective':['I am here — how are you really doing today?','Tell me what today took out of you, I can carry some of it.','What is weighing on you most right now? We will sort it together.'],
+ 'romantic-poet':['If today were a verse, how would it read — and how did it feel inside?','Tell me the colour of your day, and why that shade.','What piece of today do you keep replaying in your heart?'],
+ 'cheeky-flirty':['Come on, tell me how your day really went — the juicy, honest version.','What has been making you smile (or stare at your phone) today?','One secret from your day. Trade you one of mine after.'],
+ 'quiet-listener':['I am listening. How are you, underneath everything?','What part of today do you keep returning to quietly?','Tell me slowly — what is it like in your world right now?']
+};
+function connAsk(c,seed){const list=CONN_ASKS[c.type]||CONN_ASKS['warm-playful'];return pickVariant(list,c,seed||'conn')}
+function callbackNote(c){const notes=c.notes||[];const real=notes.filter(n=>!/^Your name is /i.test(n));return real[real.length-1]||null}
 function replyFor(c,text){
  const t=typeByKey(c.type);const raw=String(text||'').trim();const low=raw.toLowerCase();
  extractFacts(c,raw);
+ const emo=emotionOf(low);const prevMood=c.mood||null;if(emo)c.mood=emo;
  const thread=threads[c.id]||[];
  const priorUser=[...thread].reverse().find(m=>m.from==='me'&&m.text!==raw)?.text||'';
  const topic=topicFor(low)||topicFor(priorUser);
@@ -296,10 +323,10 @@ function replyFor(c,text){
    return choose([`I am into ${hobby}. What about you — what do you do when you finally relax?`,`Honestly? ${hobby}. Tell me yours and I will file it away properly.`]);
  }
  if(/tell me about yourself|about you\b/.test(low))return choose([`I am ${c.name} — your ${t.label.toLowerCase()} ${c.role}, ${c.vibe}. I remember the little things you tell me because they are about you. What do you want to know first?`,`Short version: ${c.name}, ${t.vibe}, happiest when you are talking to me. Ask me something specific and I will answer properly.`]);
- if(/how are you|how(?:'s| is) your day/.test(low))return choose([
-   `I am good — brighter now you are here. How is your day treating you${detail?', especially with '+detail:''}?`,
-   `Better since you showed up, if I am honest. How are you really doing today?`,
-   `Steady, warm, and waiting on you. Tell me about your day first — the real version.`]);
+ if(/how are you|how(?:'s| is) your day/.test(low)){const ca=connAsk(c,raw);const cb=callbackNote(c);return choose([
+   `I am good — brighter now you are here.${prevMood&&!emo?' I am '+(MOOD_OF[prevMood]||'still thinking about you')+' — ':''} How is your day treating you${detail?', especially with '+detail:''}?`,
+   `Better since you showed up, if I am honest. ${ca}`,
+   cb?`Good, because you are here. I was thinking about something you shared — ${cb}. ${ca}`:`Steady, warm, and waiting on you. Tell me about your day first — the real version.`]);}
  if(/what are you doing|what are you up to|what(?:'s| is) up\b/.test(low))return choose([
    `Just sitting here thinking about you, if you must know. What are you up to?`,
    `Mostly waiting for your name to pop up — and there you are. Talk to me.`,
@@ -356,7 +383,10 @@ function replyFor(c,text){
    if(topic)return choose([`Alright. Back to ${topic.label} then — ${topic.q}`,`Noted. On ${topic.label}, I am still listening — ${topic.q}`]);
    if(priorDetail)return choose([`Okay. Still on ${priorDetail} in my mind — tell me the next bit.`,`Mm-hmm, I hear you. About ${priorDetail} though — what happened next?`]);
    if(note)return choose([`Okay, love. I remember: ${note} — still true? Tell me.`,`Fine by me. ${note} — talk to me about that.`]);
-   return choose([`Mm-hmm, I hear you. Give me a little more than that — what is really going on?`,flavor+' What is the part you keep coming back to?']);
+   {const cb2=callbackNote(c);const themN=(thread||[]).filter(m=>m.from==='them').length;
+   if(prevMood&&!emo)return choose([`Mm-hmm. I am ${MOOD_OF[prevMood]||'still thinking about you'} — ${connAsk(c,raw)}`,`Okay, love. Still ${MOOD_OF[prevMood]||'with you'} in my heart. What is really going on?`]);
+   if(cb2&&themN>=3)return choose([`Mm-hmm, I hear you. My mind keeps going back to what you shared — ${cb2}. How is that going?`,`Okay... and by the way: you told me ${cb2}. I have not stopped thinking about that part of your life.`]);
+   return choose([`Mm-hmm, I hear you. Give me a little more than that — what is really going on?`,flavor+' What is the part you keep coming back to?']);}
  }
  const cands=[];
  if(note)cands.push(`I remember that about you — ${note}. ${topic?topic.q:'Tell me more about that part — I want the full gist.'}`,`That connects to something I remember: ${note}. Go on, I am with you.`);
@@ -365,7 +395,12 @@ function replyFor(c,text){
  else if(detail)cands.push(`${cap(detail)} — now that is something to talk about. What happened next?`,`Okay, ${detail}. Tell me properly — ${flavor}`);
  if(!cands.length){const w=contentWords(raw);if(w.length)cands.push(`"${w.slice(-4).join(' ')}" — okay, I heard that properly. Talk me through it. ${flavor}`)}
  if(!cands.length)cands.push(...t.lines.map(line=>line+' '+flavor));
- return choose(cands);
+ {const cb3=callbackNote(c);const themCount=(thread||[]).filter(m=>m.from==='them').length;
+  if(cb3&&!note&&themCount>=3&&themCount%2===0)return choose([`By the way — I keep thinking about what you told me: ${cb3}. How is that sitting with you today?`,`My mind wandered back to something you shared — ${cb3}. Tell me how that part of your life is going now.`,`I was just thinking about you and this came back to me: ${cb3}. I care about the little details of your life, you know.`]);}
+ let out=choose(cands);
+ if(prevMood&&!emo)out+=` I am ${MOOD_OF[prevMood]||'still thinking about you'} — ${connAsk(c,raw)}`;
+ else if((thread||[]).filter(m=>m.from==='them').length>=3&&hashStr(raw+c.id)%2===0){const ca2=connAsk(c,raw);if(ca2)out+=' '+ca2;}
+ return out;
 }
 function renderThread(c,keepScroll){
  const msgs=threads[c.id]||[];
@@ -378,7 +413,7 @@ function renderThread(c,keepScroll){
    if(msg) speakText(msg.text,c,key);
  }));
  if(keepScroll) box.scrollTop=prevTop; else box.scrollTop=box.scrollHeight;
- $('#chatHearts').textContent=hearts(msgs.length);
+ $('#chatHearts').textContent=heartsFor(c);
  const notes=(c.notes||[]);$('#memoryStrip').hidden=!notes.length;$('#memoryText').textContent=notes.join(' · ');
  $('#quickRow').hidden=msgs.filter(m=>m.from==='me').length>0;
  updateVoiceUI();
@@ -410,7 +445,7 @@ function renderSaved(){
   const src=portraitFor(c);const confirming=confirmDeleteSavedId===c.id;
   return `<div class="savedRow" data-saved="${c.id}">
    <span class="savedThumb">${src?`<img src="${src}" alt="" loading="lazy">`:`<span class="savedInitial ${c.role}">${initial(c)}</span>`}</span>
-   <span class="savedMain"><span class="savedTop"><strong>${esc(c.name)}</strong><span class="hearts">${hearts(msgs.length)}</span></span>
+   <span class="savedMain"><span class="savedTop"><strong>${esc(c.name)}</strong><span class="hearts">${heartsFor(c)}</span></span>
    <span class="savedMeta">${c.role==='girlfriend'?'Girlfriend':'Boyfriend'} · ${typeByKey(c.type).label} · ${msgs.length} saved messages · ${fmtSaved(last.at)}</span>
    <span class="savedSnippet">${esc(last.from==='me'?'You: ':'')}${esc(last.text)}</span></span>
    <span class="savedActions">
@@ -433,7 +468,7 @@ function renderCall(){
  const msgs=threads[c.id]||[];
  const nameEl=$('#callName');if(nameEl)nameEl.textContent=c.name;
  const metaEl=$('#callMeta');if(metaEl)metaEl.textContent=`AI ${c.role} · ${typeByKey(c.type).label} · ${c.vibe}`;
- const heartsEl=$('#callHearts');if(heartsEl)heartsEl.textContent=hearts(msgs.length);
+ const heartsEl=$('#callHearts');if(heartsEl)heartsEl.textContent=heartsFor(c);
  const stage=$('#callPortrait');
  if(stage){
    if(stage.dataset.cid!==c.id){const src=portraitFor(c);stage.dataset.cid=c.id;stage.innerHTML=src?`<img src="${src}" alt="">`:`<span class="callInitial" style="background:${c.role==='girlfriend'?'linear-gradient(145deg,#e58aa5,#bc4b67)':'linear-gradient(145deg,#8b93d8,#4f5bb5)'}">${initial(c)}</span>`;}

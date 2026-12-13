@@ -1,6 +1,6 @@
 // Same-origin Gemini TTS proxy. The API key lives ONLY in server env vars
 // (GEMINI_API_KEY on the host) — never in client code, /api/config, or this repo.
-// Browsers send only {text, role, type, emotion, mood}; we return WAV audio,
+// Browsers send {text, role, type, emotion, mood, nat, accentStrength}; we return WAV audio,
 // or a JSON {fallback:true} the browser uses to fall back to built-in voices.
 const TYPES = ['warm-playful','calm-thoughtful','sweet-shy','funny-bold','steady-protective','romantic-poet','cheeky-flirty','quiet-listener'];
 const EMOTIONS = ['comfort','laugh','excited','affection','warm'];
@@ -15,6 +15,13 @@ const STYLE = {
   excited:'Speak bright, excited and proud, with lifted energy and a happy smile.',
   affection:'Speak affectionate, breathless and love-struck, warm and devoted, as if this person is your favourite.',
   warm:'Speak warmly, naturally and expressively, like a real person on a phone call.'
+};
+const ACCENT_BY_NAT = {
+  'Nigerian':'a warm Nigerian English accent','Ghanaian':'a Ghanaian English accent',
+  'American':'an American accent','British':'a British accent','South African':'a South African English accent',
+  'Japanese':'a soft Japanese-accented English','Kenyan':'a Kenyan English accent',
+  'Spanish':'a Spanish-accented English','Indian':'an Indian English accent',
+  'Australian':'an Australian accent','French':'a soft French-accented English','Brazilian':'a Brazilian-accented English'
 };
 const TYPE_STYLE = {
   'warm-playful':'Bright, warm and upbeat.', 'calm-thoughtful':'Calm, soft and unhurried.',
@@ -60,11 +67,17 @@ module.exports = async function(req, res){
     const type = TYPES.includes(body.type) ? body.type : 'warm-playful';
     const emotion = EMOTIONS.includes(body.emotion) ? body.emotion : 'warm';
     const mood = MOODS.includes(body.mood) ? body.mood : '';
+    const nat = ACCENT_BY_NAT[body.nat] ? body.nat : '';
+    const accentStrength = ['light','strong','plain'].includes(body.accentStrength) ? body.accentStrength : 'light';
     if(!text || text.length>800){ sendJson(res,400,{fallback:true,error:'invalid_text'}); return; }
     const apiKey = process.env.GEMINI_API_KEY||'';
     if(!apiKey){ sendJson(res,503,{fallback:true,error:'voice_not_configured'}); return; }
     const voiceName = VOICE_BY[role][type];
-    const prompt = STYLE[emotion]+' '+TYPE_STYLE[type]+' You are a '+(role==='girlfriend'?'girlfriend':'boyfriend')+' companion.'+(mood?' Current feeling: '+mood+'.':'')+' Say only this line: '+text;
+    let accentLine='';
+    if(nat && accentStrength==='strong') accentLine=' Speak with '+ACCENT_BY_NAT[nat]+', clear and authentic but natural and respectful, with light local flavour in the wording.';
+    else if(nat && accentStrength==='light') accentLine=' Use '+ACCENT_BY_NAT[nat]+' lightly and naturally, clear English, respectful and not exaggerated.';
+    else if(nat) accentLine=' Speak clear, easy, mostly neutral English with only a very slight hint of '+ACCENT_BY_NAT[nat]+'.';
+    const prompt = STYLE[emotion]+' '+TYPE_STYLE[type]+' You are a '+(role==='girlfriend'?'girlfriend':'boyfriend')+' companion.'+accentLine+(mood?' Current feeling: '+mood+'.':'')+' Say only this line: '+text;
     let g=null;
     for(let attempt=0; attempt!==2 && !g; attempt++){
       const ctrl = new AbortController();

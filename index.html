@@ -15,6 +15,51 @@
 </header>
 
 <main id="homeView">
+  <section class="panel profilePanel" id="profilePanel" aria-labelledby="profileTitle">
+    <h2 id="profileTitle"><span class="step">♥</span> Your profile</h2>
+    <p class="hint" id="profileHint">First, tell us who you are — this routes your deck. It saves in this browser, and to your account when you log in.</p>
+    <div class="profileRow" role="radiogroup" aria-label="I am">
+      <button type="button" class="profileBtn" data-pidentity="man" role="radio" aria-checked="false">👨 I'm a guy / man</button>
+      <button type="button" class="profileBtn" data-pidentity="woman" role="radio" aria-checked="false">👩 I'm a girl / woman</button>
+    </div>
+    <div class="profileRow" id="orientRow" role="radiogroup" aria-label="Straight or bi" hidden>
+      <button type="button" class="profileBtn" data-porient="straight" role="radio" aria-checked="false">Straight — boyfriends</button>
+      <button type="button" class="profileBtn" data-porient="bi" role="radio" aria-checked="false">Bi — girlfriends &amp; boyfriends</button>
+    </div>
+    <p class="profileLabel">Age range you want to meet <span class="hint">(adults only — every companion here is an adult AI)</span></p>
+    <div class="profileRow" role="radiogroup" aria-label="Age range">
+      <button type="button" class="profileBtn" data-page="any" role="radio" aria-checked="false">Any adult age</button>
+      <button type="button" class="profileBtn" data-page="18-24" role="radio" aria-checked="false">18–24</button>
+      <button type="button" class="profileBtn" data-page="25-34" role="radio" aria-checked="false">25–34</button>
+      <button type="button" class="profileBtn" data-page="35+" role="radio" aria-checked="false">35+</button>
+    </div>
+    <p class="profileLabel">Traits you want together <span class="hint">(pick any mix — sweet + warm + funny + bold + shy is fine. We rank your deck by best blend match)</span></p>
+    <div class="profileRow" role="group" aria-label="Traits you want together">
+      <button type="button" class="profileBtn" data-ptrait="sweet" role="checkbox" aria-checked="false">Sweet</button>
+      <button type="button" class="profileBtn" data-ptrait="warm" role="checkbox" aria-checked="false">Warm</button>
+      <button type="button" class="profileBtn" data-ptrait="shy" role="checkbox" aria-checked="false">Shy</button>
+      <button type="button" class="profileBtn" data-ptrait="bold" role="checkbox" aria-checked="false">Bold</button>
+      <button type="button" class="profileBtn" data-ptrait="romantic" role="checkbox" aria-checked="false">Romantic</button>
+      <button type="button" class="profileBtn" data-ptrait="funny" role="checkbox" aria-checked="false">Funny</button>
+      <button type="button" class="profileBtn" data-ptrait="playful" role="checkbox" aria-checked="false">Playful</button>
+      <button type="button" class="profileBtn" data-ptrait="calm" role="checkbox" aria-checked="false">Calm</button>
+    </div>
+    <p class="profileLabel">Your boundaries <span class="hint">(companions pause check-ins and surprise calls inside these times / modes)</span></p>
+    <label class="fieldLabel" for="quietAfter">Quiet after <span class="hint">(no companion check-ins or surprise calls after this time)</span></label>
+    <select id="quietAfter" class="field">
+      <option value="">No quiet time</option><option value="22:00">10:00 PM</option><option value="23:00">11:00 PM</option><option value="00:00">Midnight</option><option value="01:00">1:00 AM</option><option value="now">From right now (today)</option>
+    </select>
+    <div class="profileRow">
+      <button type="button" class="profileBtn" id="supportModeBtn" role="checkbox" aria-checked="false">🤲 Support mode — just support, no outreach</button>
+    </div>
+    <p class="profileLabel">Language / accent strength <span class="hint">(how strong their accent flavour is when they text and speak)</span></p>
+    <div class="profileRow" role="radiogroup" aria-label="Accent strength">
+      <button type="button" class="profileBtn" data-paccent="light" role="radio" aria-checked="false">Light &amp; natural</button>
+      <button type="button" class="profileBtn" data-paccent="strong" role="radio" aria-checked="false">Strong / authentic</button>
+      <button type="button" class="profileBtn" data-paccent="plain" role="radio" aria-checked="false">Plain, easy English</button>
+    </div>
+    <p class="hint" id="profileStatus" aria-live="polite"></p>
+  </section>
   <section class="discover" aria-labelledby="discoverTitle">
     <div class="discoverHead">
       <h1 id="discoverTitle">Meet your AI sweetheart</h1>
@@ -22,6 +67,7 @@
     </div>
     <div class="filterRow discoverFilters" id="roleFilters" aria-label="Filter by role"></div>
     <div class="filterRow discoverFilters" id="typeFilters" aria-label="Filter by type"></div>
+    <div class="filterRow discoverFilters" id="natFilters" aria-label="Filter by nationality or background"></div>
 
     <div class="deckWrap">
       <article id="discoverCard" class="discoverCard" tabindex="0" aria-label="Discover a companion. Press right arrow to chat, left arrow to pass.">
@@ -36,7 +82,9 @@
           <p class="dMeta" id="discoverMeta"></p>
           <p class="dVibe" id="discoverVibe"></p>
           <p class="dSnippet" id="discoverSnippet"></p>
+          <p class="dSkills" id="discoverSkills"></p>
           <p class="dVoice" id="discoverVoice"></p>
+          <button type="button" class="previewBtn" id="previewVoiceBtn">▶ Voice preview</button>
         </div>
       </article>
     </div>
@@ -56,9 +104,16 @@
     <p class="hint" id="savedEmpty" hidden>No saved chats yet — ♥ a companion above and say hi, and it will be saved here.</p>
   </section>
 
+  <section class="panel" id="albumPanel" aria-labelledby="albumTitle">
+    <h2 id="albumTitle"><span class="step">♥</span> Shared memories album <span class="savedCount" id="albumCount">0</span></h2>
+    <p class="hint">Favourite moments you saved with ♡, plus voice notes, dates and check-ins — all saved to your account when you log in.</p>
+    <div class="savedList" id="albumList"></div>
+    <p class="hint" id="albumEmpty">Nothing saved yet — tap ♡ on a message you love and it lands here.</p>
+  </section>
+
   <section class="panel" aria-labelledby="step1">
     <h2 id="step1"><span class="step">1</span> Create your own</h2>
-    <p class="hint">Girlfriend or boyfriend, their particular type, their look — then meet them.</p>
+    <p class="hint">Girlfriend or boyfriend, their particular type, their look — then meet them.</p><p class="hint" id="createRouteNote"></p>
     <div class="roleRow" role="radiogroup" aria-label="Girlfriend or boyfriend">
       <button type="button" class="roleCard" data-role="girlfriend" role="radio" aria-checked="false">
         <span class="roleEmoji" aria-hidden="true">💕</span>
@@ -80,6 +135,12 @@
     <span class="fieldLabel" id="lookLabel">Pick their look</span>
     <div class="lookGrid" id="lookGrid" role="radiogroup" aria-labelledby="lookLabel"></div>
     <p class="hint" id="lookHint">Pick girlfriend or boyfriend first — we will suggest a look that matches their type, and you can choose any face.</p>
+    <label class="fieldLabel" for="natInput">Background <span class="hint">(optional — Nigerian, Ghanaian, American, British, South African, Japanese, and more)</span></label>
+    <select id="natInput" class="field">
+      <option value="">Any background</option><option>Nigerian</option><option>Ghanaian</option><option>American</option><option>British</option><option>South African</option><option>Japanese</option><option>Kenyan</option><option>Spanish</option><option>Indian</option><option>Australian</option><option>French</option><option>Brazilian</option><option>Other</option>
+    </select>
+    <label class="fieldLabel" for="ageInput">Age <span class="hint">(adult companions only, 19+)</span></label>
+    <select id="ageInput" class="field"><option>19</option><option>20</option><option>21</option><option>22</option><option>23</option><option selected>24</option><option>25</option><option>26</option><option>27</option><option>28</option><option>29</option><option>30</option><option>31</option><option>32</option><option>33</option><option>34</option><option>35</option><option>36</option><option>37</option><option>38</option><option>39</option><option>40</option></select>
     <label class="fieldLabel" for="vibeInput">Extra little touches <span class="hint">(optional)</span></label>
     <input id="vibeInput" class="field" maxlength="60" placeholder="e.g. a little shy, loves late-night talks…" autocomplete="off">
     <label class="fieldLabel" for="firstInput">First message <span class="hint">(optional)</span></label>
@@ -88,11 +149,7 @@
     <button type="button" class="primary" id="createBtn">Meet them →</button>
   </section>
 
-  <section class="panel castPanel">
-    <h2>Everyone</h2>
-    <p class="hint">All your companions — tap a card to chat. Use the filters up top to narrow the deck.</p>
-    <div class="castGrid" id="castGrid"></div>
-  </section>
+  <!-- Swipe deck above is the catalogue; saved chats below. -->
 
   <section class="panel" aria-labelledby="accountTitle"><h2 id="accountTitle">Your account</h2><p class="hint">Log in (free) so your companions, saved chats, moods and memories follow you across devices. Guest mode still works and saves in this browser.</p><div class="accountForm"><input id="authEmail" class="field" type="email" placeholder="Email" autocomplete="email"><input id="authPass" class="field" type="password" placeholder="Password" autocomplete="current-password"><button type="button" class="primary authPrimary" id="loginBtn">Log in</button><button type="button" class="voiceToggle" id="signupBtn">Sign up</button><button type="button" class="voiceToggle" id="logoutBtn" hidden>Log out</button></div><p class="hint" id="authState"></p><p class="hint" id="authStatus" aria-live="polite"></p></section>
 
@@ -110,10 +167,11 @@
     <button type="button" class="callBtn" id="chatCallBtn" aria-label="Call companion">☎ Call</button>
     <span class="hearts" id="chatHearts" role="img" aria-label="Bond"></span>
   </header>
+  <div class="profileStrip" id="profileStrip"></div>
   <div class="voiceBar">
     <button type="button" class="voiceToggle" id="voiceToggle" aria-pressed="false">🔊 Auto-voice: off</button>
     <button type="button" class="voiceToggle" id="voiceStop" hidden>■ Stop voice</button>
-    <span class="voiceDesc" id="voiceDesc"></span>
+    <span class="voiceDesc" id="voiceDesc"></span><span class="voiceDesc" id="voiceNoteStatus" aria-live="polite"></span>
   </div>
   <div class="memoryStrip" id="memoryStrip" hidden><span class="memLabel">Remembers</span><span id="memoryText"></span></div>
   <div class="messages" id="messages" aria-live="polite"></div>
@@ -122,6 +180,15 @@
     <button type="button" class="quick">How was your day?</button>
     <button type="button" class="quick">Cheer me up</button>
     <button type="button" class="quick">Tell me something sweet</button>
+    <button type="button" class="quick" id="askDateBtn">📅 Plan a virtual date</button>
+    <button type="button" class="quick" id="askVoiceBtn">🎧 Send me a voice note</button>
+  </div>
+  <div class="chatActions" aria-label="Companion moments">
+    <button type="button" class="quick" id="actGameBtn">🎲 Game</button>
+    <button type="button" class="quick" id="actDateBtn">📅 Virtual date</button>
+    <button type="button" class="quick" id="actVoiceBtn">🎧 Voice note</button>
+    <button type="button" class="quick" id="actOutfitBtn">👗 Outfit pick</button>
+    <button type="button" class="quick" id="actSurpriseBtn">☎ Surprise call</button>
   </div>
   <div class="memoryRow">
     <button type="button" class="linkBtn" id="memToggle">+ Add a memory for them</button>
@@ -130,8 +197,27 @@
       <button type="submit" class="memSave">Remember</button>
     </form>
   </div>
+  <div class="customPanelWrap">
+    <button type="button" class="linkBtn" id="customToggleBtn">✨ Tweak them — look, voice, traits &amp; backstory</button>
+    <div class="customPanel" id="customPanel" hidden>
+      <p class="hint">These tweaks stay with this companion on your account after logout and login.</p>
+      <span class="fieldLabel">Their look</span>
+      <div class="lookGrid customLookGrid" id="customLookGrid" role="radiogroup" aria-label="Companion look"></div>
+      <span class="fieldLabel">Their trait blend <span class="hint">(pick a mix — they blend naturally, shy first, bolder as you warm up)</span></span>
+      <div class="profileRow" id="customTraits"></div>
+      <label class="fieldLabel" for="customBackstory">Backstory <span class="hint">(a line or two they weave in when they talk about themselves)</span></label>
+      <input id="customBackstory" class="field" maxlength="160" placeholder="e.g. Lagos-born, loves late-night jollof runs…" autocomplete="off">
+      <label class="fieldLabel" for="customVibe">Extra vibe touches</label>
+      <input id="customVibe" class="field" maxlength="80" placeholder="e.g. sweet at first, then cheeky…" autocomplete="off">
+      <label class="fieldLabel" for="customAccent">Their accent strength for you</label>
+      <select id="customAccent" class="field"><option value="">Use my account setting</option><option value="light">Light &amp; natural</option><option value="strong">Strong / authentic</option><option value="plain">Plain, easy English</option></select>
+      <button type="button" class="primary" id="customSaveBtn">Save tweaks</button>
+      <p class="hint" id="customStatus" aria-live="polite"></p>
+    </div>
+  </div>
   <form class="composer" id="composer">
     <input id="composerInput" placeholder="Message them…" aria-label="Message your companion" autocomplete="off">
+    <button type="button" class="sendBtn voiceNoteBtn" id="voiceNoteBtn" aria-label="Send a voice note (record your voice)">🎤</button>
     <button type="submit" class="sendBtn" aria-label="Send">➤</button>
   </form>
 </main>

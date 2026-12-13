@@ -65,19 +65,27 @@ module.exports = async function(req, res){
     if(!apiKey){ sendJson(res,503,{fallback:true,error:'voice_not_configured'}); return; }
     const voiceName = VOICE_BY[role][type];
     const prompt = STYLE[emotion]+' '+TYPE_STYLE[type]+' You are a '+(role==='girlfriend'?'girlfriend':'boyfriend')+' companion.'+(mood?' Current feeling: '+mood+'.':'')+' Say only this line: '+text;
-    const ctrl = new AbortController();
-    const timer = setTimeout(()=>{ try{ctrl.abort();}catch(e){} },12000);
-    let g;
-    try{
-      g = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
-        signal:ctrl.signal,
-        body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName}}}}})
-      });
-    }catch(e){ clearTimeout(timer); sendJson(res,502,{fallback:true,error:'upstream_failed'}); return; }
-    clearTimeout(timer);
-    if(!g.ok){ sendJson(res,502,{fallback:true,error:'upstream_'+g.status}); return; }
+    let g=null;
+    for(let attempt=0; attempt!==2 && !g; attempt++){
+      const ctrl = new AbortController();
+      const timer = setTimeout(()=>{ try{ctrl.abort();}catch(e){} },9000);
+      try{
+        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent', {
+          method:'POST',
+          headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
+          signal:ctrl.signal,
+          body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName}}}}})
+        });
+        clearTimeout(timer);
+        if(resp.ok){ g=resp; }
+        else if(attempt===1 || 500>resp.status){ sendJson(res,502,{fallback:true,error:'upstream_'+resp.status}); return; }
+      }catch(e){
+        clearTimeout(timer);
+        if(attempt===1){ sendJson(res,502,{fallback:true,error:'upstream_failed'}); return; }
+      }
+      if(!g){ await new Promise(r=>setTimeout(r,600)); }
+    }
+    if(!g){ sendJson(res,502,{fallback:true,error:'upstream_failed'}); return; }
     const data = await g.json().catch(()=>null);
     const parts = data?.candidates?.[0]?.content?.parts;
     const part = (parts||[]).find(p=>p.inlineData && p.inlineData.data);

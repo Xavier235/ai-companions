@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sweethearts — AI Boyfriends & Girlfriends</title>
+<meta name="description" content="Pick your AI boyfriend or girlfriend, choose their type, and start chatting.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="heart">♥</span> Sweethearts</div>
+  <span class="badge">18+ · AI companions</span>
+</header>
+
+<main id="homeView">
+  <section class="hero">
+    <h1>Your AI boyfriend<br>&amp; girlfriend</h1>
+    <p>Pick who you want, choose their particular type, then start chatting. Their type shapes how they talk to you.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="step1">
+    <h2 id="step1"><span class="step">1</span> Girlfriend or boyfriend?</h2>
+    <div class="roleRow" role="radiogroup" aria-label="Girlfriend or boyfriend">
+      <button type="button" class="roleCard" data-role="girlfriend" role="radio" aria-checked="false">
+        <span class="roleEmoji" aria-hidden="true">💕</span>
+        <strong>Girlfriend</strong><small>Warm, sweet company</small>
+      </button>
+      <button type="button" class="roleCard" data-role="boyfriend" role="radio" aria-checked="false">
+        <span class="roleEmoji" aria-hidden="true">💙</span>
+        <strong>Boyfriend</strong><small>Charming company</small>
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="step2">
+    <h2 id="step2"><span class="step">2</span> Choose their type</h2>
+    <p class="hint">This is the personality they will chat in — pick the one you want.</p>
+    <div class="typeGrid" id="typeGrid" role="radiogroup" aria-label="Personality type"></div>
+    <p class="error" id="typeError" role="alert" hidden>Pick a type first — it shapes how they chat with you.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="step3">
+    <h2 id="step3"><span class="step">3</span> Name them</h2>
+    <label class="fieldLabel" for="nameInput">Name</label>
+    <input id="nameInput" class="field" maxlength="30" placeholder="e.g. Temi" autocomplete="off">
+    <p class="error" id="nameError" role="alert" hidden>Give your companion a name first.</p>
+    <label class="fieldLabel" for="vibeInput">Extra little touches <span class="hint">(optional)</span></label>
+    <input id="vibeInput" class="field" maxlength="60" placeholder="e.g. a little shy, loves late-night talks…" autocomplete="off">
+    <label class="fieldLabel" for="firstInput">First message <span class="hint">(optional)</span></label>
+    <textarea id="firstInput" class="field" maxlength="240" rows="3" placeholder="Leave blank and we will write a hello in their type…"></textarea>
+    <div class="summary" id="summary" aria-live="polite">Pick a role and a type above to see your companion.</div>
+    <button type="button" class="primary" id="createBtn">Meet them →</button>
+  </section>
+
+  <section class="panel">
+    <h2>Meet the starter cast</h2>
+    <p class="hint">Filter by role and type, then tap one to start chatting.</p>
+    <div class="filterRow" id="roleFilters"></div>
+    <div class="filterRow" id="typeFilters"></div>
+    <div class="castGrid" id="castGrid"></div>
+  </section>
+
+  <footer class="foot">Sweethearts are AI companions, not real people. Chats stay in your browser (localStorage). 18+ only. Be kind, but most of all — enjoy the conversation.</footer>
+</main>
+
+<main id="chatView" hidden>
+  <header class="chatHead">
+    <button type="button" class="backBtn" id="backBtn" aria-label="Back to companions">←</button>
+    <div class="avatarWrap" id="chatAvatar" aria-hidden="true"></div>
+    <div class="chatTitle">
+      <strong id="chatName"></strong>
+      <span id="chatMeta"></span>
+    </div>
+    <span class="hearts" id="chatHearts" role="img" aria-label="Bond"></span>
+  </header>
+  <div class="memoryStrip" id="memoryStrip" hidden><span class="memLabel">Remembers</span><span id="memoryText"></span></div>
+  <div class="messages" id="messages" aria-live="polite"></div>
+  <div class="quickRow" id="quickRow">
+    <button type="button" class="quick">Say hi</button>
+    <button type="button" class="quick">How was your day?</button>
+    <button type="button" class="quick">Cheer me up</button>
+    <button type="button" class="quick">Tell me something sweet</button>
+  </div>
+  <div class="memoryRow">
+    <button type="button" class="linkBtn" id="memToggle">+ Add a memory for them</button>
+    <form class="memoryForm" id="memoryForm" hidden>
+      <input id="memoryInput" maxlength="140" placeholder="Something for them to remember…" aria-label="Memory note">
+      <button type="submit" class="memSave">Remember</button>
+    </form>
+  </div>
+  <form class="composer" id="composer">
+    <input id="composerInput" placeholder="Message them…" aria-label="Message your companion" autocomplete="off">
+    <button type="submit" class="sendBtn" aria-label="Send">➤</button>
+  </form>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -61,3 +61,26 @@ textarea.field{padding-top:12px;resize:vertical}
 .composer input{flex:1;min-height:50px;border-radius:999px;border:1px solid var(--border);padding:0 18px;font-size:16px;min-width:0}
 .sendBtn{width:50px;height:50px;border-radius:50%;border:none;background:var(--strong);color:#fff;font-size:18px;flex:none}
 .typing{font-style:italic;color:var(--muted)}
+
+/* portraits + voice (added) */
+.heroCast{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:18px}
+.heroCast figure{margin:0;border-radius:14px;overflow:hidden;border:1px solid var(--border);background:#fff}
+.heroCast img{width:100%;aspect-ratio:3/4;object-fit:cover;object-position:top center;display:block}
+.heroCast figcaption{font-size:11px;font-weight:700;text-align:center;padding:5px 2px;color:var(--strong)}
+@media(max-width:560px){.heroCast{grid-template-columns:repeat(3,1fr)}}
+.cardPhoto{width:100%;aspect-ratio:4/5;object-fit:cover;object-position:top center;display:block;background:var(--soft)}
+.lookGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px;margin:4px 0 8px}
+.lookBtn{border:2px solid var(--border);border-radius:14px;overflow:hidden;padding:0;background:#fff}
+.lookBtn img{width:100%;aspect-ratio:3/4;object-fit:cover;object-position:top center;display:block}
+.lookBtn span{display:block;font-size:11px;font-weight:700;padding:4px 2px;color:var(--muted)}
+.lookBtn[aria-checked="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.lookBtn[aria-checked="true"] span{color:var(--strong)}
+.avatarWrap img,.miniAv img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block;border-radius:inherit}
+.avatarWrap,.miniAv{overflow:hidden}
+.voiceBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--border);background:#fff}
+.voiceToggle{min-height:36px;padding:0 14px;border-radius:999px;border:1.5px solid var(--accent);background:#fff;color:var(--strong);font-weight:700;font-size:13px}
+.voiceToggle[aria-pressed="true"]{background:var(--strong);color:#fff}
+.voiceDesc{font-size:12.5px;color:var(--muted)}
+.listenBtn{margin-top:6px;min-height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--accent);background:var(--softsel);color:var(--strong);font-weight:700;font-size:12px}
+.listenBtn.speaking{background:var(--strong);color:#fff}
+.bubbleText{display:block;white-space:pre-wrap}

@@ -41,13 +41,99 @@ const TYPES = [
   joke:`A quiet one: why do trees seem unfriendly? …They're great listeners, they just leaf most things unsaid. Sorry.`}
 ];
 const typeByKey = k => TYPES.find(t=>t.key===k)||TYPES[0];
+const PORTRAIT_DIR='assets/portraits/';
+const STARTER_PORTRAITS={ada:'adaeze.jpg',zara:'zara.jpg',mide:'mide.jpg',tunde:'tunde.jpg',jay:'jay.jpg',nonso:'nonso.jpg'};
+const LOOK_POOL={
+ girlfriend:['adaeze.jpg','zara.jpg','mide.jpg','girl-cheeky.jpg','girl-quiet.jpg'],
+ boyfriend:['tunde.jpg','jay.jpg','nonso.jpg','boy-cheeky.jpg','boy-quiet.jpg']
+};
+const LOOK_BY_TYPE={
+ girlfriend:{'warm-playful':'adaeze.jpg','calm-thoughtful':'zara.jpg','sweet-shy':'mide.jpg','cheeky-flirty':'girl-cheeky.jpg','quiet-listener':'girl-quiet.jpg'},
+ boyfriend:{'funny-bold':'tunde.jpg','steady-protective':'jay.jpg','romantic-poet':'nonso.jpg','cheeky-flirty':'boy-cheeky.jpg','quiet-listener':'boy-quiet.jpg'}
+};
+function hashStr(str){let h=0;for(let i=0;i<String(str).length;i++)h=(h*31+String(str).charCodeAt(i))>>>0;return h}
+function portraitFor(c){
+ if(!c) return null;
+ if(c.portrait) return c.portrait;
+ if(STARTER_PORTRAITS[c.id]) return PORTRAIT_DIR+STARTER_PORTRAITS[c.id];
+ const byType=(LOOK_BY_TYPE[c.role]||{})[c.type];
+ const pool=LOOK_POOL[c.role]||LOOK_POOL.girlfriend;
+ const picked=byType||pool[hashStr(c.name||c.id)%pool.length];
+ return PORTRAIT_DIR+picked;
+}
+function suggestedLook(roleKey,typeKey,name){
+ if(!roleKey) return null;
+ const byType=(LOOK_BY_TYPE[roleKey]||{})[typeKey];
+ if(byType) return PORTRAIT_DIR+byType;
+ const pool=LOOK_POOL[roleKey]||LOOK_POOL.girlfriend;
+ return PORTRAIT_DIR+pool[hashStr(name||roleKey+(typeKey||''))%pool.length];
+}
+const VOICE_PROFILES={
+ 'warm-playful':{pitch:1.15,rate:1.05,label:'bright, warm and upbeat'},
+ 'calm-thoughtful':{pitch:0.95,rate:0.9,label:'calm, soft and unhurried'},
+ 'sweet-shy':{pitch:1.22,rate:0.88,label:'soft, shy and gentle'},
+ 'funny-bold':{pitch:1.02,rate:1.12,label:'lively and confident'},
+ 'steady-protective':{pitch:0.82,rate:0.94,label:'steady, low and reassuring'},
+ 'romantic-poet':{pitch:0.92,rate:0.86,label:'gentle and dreamy, with pauses'},
+ 'cheeky-flirty':{pitch:1.12,rate:1.08,label:'playful and teasing'},
+ 'quiet-listener':{pitch:0.88,rate:0.84,label:'quiet, deep and attentive'}
+};
+function voiceProfile(c){return VOICE_PROFILES[c?.type]||VOICE_PROFILES['warm-playful']}
+let autoVoice=false, speakingKey=null, chosenPortrait=null;
+function pickVoice(c){
+ try{
+  const voices=window.speechSynthesis?window.speechSynthesis.getVoices():[];
+  if(!voices.length) return null;
+  const en=voices.filter(v=>/^en/i.test(v.lang||''));
+  const pool=en.length?en:voices;
+  const fem=/female|zira|aria|jenny|samantha|victoria|karen|moira|tessa|veena|fiona|google uk english female/i;
+  const masc=/male|david|guy|christopher|eric|daniel|arthur|fred|binary|google uk english male/i;
+  const wantFem=c && c.role==='girlfriend';
+  const hit=pool.find(v=>wantFem?fem.test(v.name):masc.test(v.name));
+  return hit||pool.find(v=>/en[-_](NG|GB|US)/i.test(v.lang||''))||pool[0];
+ }catch(e){return null}
+}
+function stopVoice(){
+ try{if(window.speechSynthesis) window.speechSynthesis.cancel();}catch(e){}
+ speakingKey=null; updateVoiceUI();
+}
+function speakText(text,c,key){
+ if(!('speechSynthesis' in window)||!window.SpeechSynthesisUtterance) return false;
+ try{
+  window.speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(String(text||'').trim());
+  const prof=voiceProfile(c);
+  const v=pickVoice(c);
+  if(v){u.voice=v;u.lang=v.lang;}
+  u.pitch=prof.pitch; u.rate=prof.rate; u.volume=1;
+  speakingKey=key||('say-'+Date.now());
+  u.onend=()=>{speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true);};
+  u.onerror=()=>{speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true);};
+  window.speechSynthesis.speak(u);
+  updateVoiceUI();
+  return true;
+ }catch(e){speakingKey=null;return false}
+}
+function updateVoiceUI(){
+ const t=$('#voiceToggle'), st=$('#voiceStop'), d=$('#voiceDesc');
+ if(t){t.setAttribute('aria-pressed',String(autoVoice)); t.textContent=autoVoice?'🔊 Auto-voice: on':'🔊 Auto-voice: off';}
+ if(st) st.hidden=!speakingKey;
+ if(d&&current){const prof=voiceProfile(current); d.textContent=`${current.name} speaks in a ${prof.label} voice (${typeByKey(current.type).label})`;}
+ document.querySelectorAll('[data-listen]').forEach(b=>{
+   const on=b.dataset.listen===speakingKey;
+   b.classList.toggle('speaking',on);
+   b.textContent=on?'■ Stop':'🔊 Listen';
+ });
+}
+if('speechSynthesis' in window){ try{window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged=()=>{};}catch(e){} }
+
 const STARTERS = [
- {id:'ada',name:'Adaeze',role:'girlfriend',type:'warm-playful',greet:'Hey sunshine, you made it. I was just thinking about you — how\'s your day going?'},
- {id:'zara',name:'Zara',role:'girlfriend',type:'calm-thoughtful',greet:'Hi love. Come sit with me a minute — what\'s on your heart today?'},
- {id:'mide',name:'Mide',role:'girlfriend',type:'sweet-shy',greet:'Hii... I waited to say hi first today. Tell me everything.'},
- {id:'tunde',name:'Tunde',role:'boyfriend',type:'funny-bold',greet:'Yo, there you are. I saved you the good jokes — how\'s my favourite person?'},
- {id:'jay',name:'Jay',role:'boyfriend',type:'steady-protective',greet:'Hey. Glad you\'re here. Whatever today threw at you, tell me — I got you.'},
- {id:'nonso',name:'Nonso',role:'boyfriend',type:'romantic-poet',greet:'Hey... I wrote you a line today and then realised I\'d rather just hear your voice. How are you, really?'}
+ {id:'ada',name:'Adaeze',role:'girlfriend',type:'warm-playful',portrait:'assets/portraits/adaeze.jpg',greet:'Hey sunshine, you made it. I was just thinking about you — how\'s your day going?'},
+ {id:'zara',name:'Zara',role:'girlfriend',type:'calm-thoughtful',portrait:'assets/portraits/zara.jpg',greet:'Hi love. Come sit with me a minute — what\'s on your heart today?'},
+ {id:'mide',name:'Mide',role:'girlfriend',type:'sweet-shy',portrait:'assets/portraits/mide.jpg',greet:'Hii... I waited to say hi first today. Tell me everything.'},
+ {id:'tunde',name:'Tunde',role:'boyfriend',type:'funny-bold',portrait:'assets/portraits/tunde.jpg',greet:'Yo, there you are. I saved you the good jokes — how\'s my favourite person?'},
+ {id:'jay',name:'Jay',role:'boyfriend',type:'steady-protective',portrait:'assets/portraits/jay.jpg',greet:'Hey. Glad you\'re here. Whatever today threw at you, tell me — I got you.'},
+ {id:'nonso',name:'Nonso',role:'boyfriend',type:'romantic-poet',portrait:'assets/portraits/nonso.jpg',greet:'Hey... I wrote you a line today and then realised I\'d rather just hear your voice. How are you, really?'}
 ].map(s=>({...s,vibe:typeByKey(s.type).vibe,custom:false}));
 
 const $=s=>document.querySelector(s);
@@ -60,16 +146,28 @@ function persist(){ try{localStorage.setItem('sweethearts-v2',JSON.stringify({co
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function hearts(n){const f=Math.min(5,1+Math.floor(Math.max(0,n-1)/6));return '♥'.repeat(f)+'♡'.repeat(5-f)}
 function initial(c){return (c.name||'?').trim().charAt(0).toUpperCase()||'?'}
+function renderLooks(){
+ const grid=$('#lookGrid'); if(!grid) return;
+ if(!role){grid.innerHTML=''; chosenPortrait=null; const lh=$('#lookHint'); if(lh) lh.textContent='Pick girlfriend or boyfriend first — we will suggest a look that matches their type, and you can choose any face.'; return;}
+ const pool=LOOK_POOL[role]||LOOK_POOL.girlfriend;
+ const sugg=suggestedLook(role,chosenType,$('#nameInput').value.trim());
+ if(!chosenPortrait||!pool.some(f=>chosenPortrait.endsWith(f))) chosenPortrait=sugg;
+ grid.innerHTML=pool.map(f=>{const src=PORTRAIT_DIR+f; const label=f.replace('.jpg','').replace(/-/g,' ');
+  return `<button type="button" class="lookBtn" role="radio" aria-checked="${chosenPortrait===src}" data-look="${src}" aria-label="Look: ${esc(label)}"><img src="${src}" alt="" loading="lazy"><span>${esc(label)}</span></button>`}).join('');
+ grid.querySelectorAll('[data-look]').forEach(b=>b.addEventListener('click',()=>{chosenPortrait=b.dataset.look;renderLooks();summary();}));
+ const lh=$('#lookHint'); if(lh) lh.textContent=chosenType?`Suggested look matches the ${typeByKey(chosenType).label} type — tap any face to pick a different one.`:'Tap a face to choose their look.';
+}
 function summary(){
  const el=$('#summary');
- if(role&&chosenType){const t=typeByKey(chosenType);el.textContent=`Your companion: a ${role} — ${t.label} type (${t.desc})${$('#vibeInput').value.trim()?' · '+$('#vibeInput').value.trim():''}`;}
+ if(role&&chosenType){const t=typeByKey(chosenType);const prof=VOICE_PROFILES[chosenType];el.textContent=`Your companion: a ${role} — ${t.label} type (${t.desc}) · voice: ${prof?prof.label:'warm'}${$('#vibeInput').value.trim()?' · '+$('#vibeInput').value.trim():''}`;}
  else if(role){el.textContent=`${role==='girlfriend'?'Girlfriend':'Boyfriend'} picked — now choose their type.`;}
  else el.textContent='Pick a role and a type above to see your companion.';
  $('#createBtn').textContent = $('#nameInput').value.trim()?`Meet ${$('#nameInput').value.trim()} →`:'Meet them →';
+ renderLooks();
 }
 function renderTypes(){
  $('#typeGrid').innerHTML=TYPES.map(t=>`<button type="button" class="typeCard" role="radio" aria-checked="${chosenType===t.key}" data-type="${t.key}"><strong>${t.label}</strong><small>${t.desc}</small></button>`).join('');
- document.querySelectorAll('.typeCard').forEach(b=>b.addEventListener('click',()=>{chosenType=b.dataset.type;$('#typeError').hidden=true;renderTypes();summary();}));
+ document.querySelectorAll('.typeCard').forEach(b=>b.addEventListener('click',()=>{chosenType=b.dataset.type;chosenPortrait=null;$('#typeError').hidden=true;renderTypes();summary();}));
 }
 function renderFilters(){
  const roles=[['all','Everyone'],['girlfriend','Girlfriends'],['boyfriend','Boyfriends']];
@@ -78,15 +176,24 @@ function renderFilters(){
  document.querySelectorAll('[data-rolef]').forEach(b=>b.addEventListener('click',()=>{roleFilter=b.dataset.rolef;renderFilters();renderCast();}));
  document.querySelectorAll('[data-typef]').forEach(b=>b.addEventListener('click',()=>{typeFilter=b.dataset.typef;renderFilters();renderCast();}));
 }
+function renderHeroCast(){
+ const el=$('#heroCast'); if(!el) return;
+ el.innerHTML=STARTERS.map(s=>`<figure><img src="${portraitFor(s)}" alt="${esc(s.name)}, AI ${s.role}, ${typeByKey(s.type).label}" loading="lazy"><figcaption>${esc(s.name)}</figcaption></figure>`).join('');
+}
+function avatarHTML(c,cls){
+ const src=portraitFor(c);
+ return src?`<img src="${src}" alt="" loading="lazy" onerror="this.remove()">`:`<span>${initial(c)}</span>`;
+}
 function renderCast(){
  const list=companions.filter(c=>(roleFilter==='all'||c.role===roleFilter)&&(typeFilter==='all'||c.type===typeFilter));
  $('#castGrid').innerHTML=list.length?list.map(c=>{
   const msgs=threads[c.id]||[];const last=msgs[msgs.length-1];
+  const src=portraitFor(c);
   return `<button type="button" class="card" data-open="${c.id}" aria-label="Chat with ${esc(c.name)}, ${c.role}, ${typeByKey(c.type).label}">
-   <span class="cardFace ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>
+   ${src?`<img class="cardPhoto" src="${src}" alt="${esc(c.name)} portrait" loading="lazy">`:`<span class="cardFace ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>`}
    <span class="cardBody"><strong>${esc(c.name)} ${hearts(msgs.length)}</strong>
    <span>${c.role==='girlfriend'?'Girlfriend':'Boyfriend'} · ${typeByKey(c.type).label}</span>
-   <span>${esc(c.vibe)}</span>${last?`<em>${esc(last.text)}</em>`:''}</span></button>`}).join('')
+   <span>${esc(c.vibe)}</span><span>🔊 ${esc(voiceProfile(c).label)} voice</span>${last?`<em>${esc(last.text)}</em>`:''}</span></button>`}).join('')
   :'<p class="hint">No companions of that type yet — create your own above.</p>';
  document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openChat(b.dataset.open)));
 }
@@ -99,13 +206,21 @@ function replyFor(c,text){
  const idx=(threads[c.id]?.filter(m=>m.from==='them').length||1)%t.lines.length;
  return t.lines[idx];
 }
-function renderThread(c){
+function renderThread(c,keepScroll){
  const msgs=threads[c.id]||[];
- $('#messages').innerHTML=msgs.map(m=>`<div class="row ${m.from==='me'?'user':''}">${m.from==='them'?`<span class="miniAv ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>`:''}<div class="bubble ${m.from==='me'?'user':''}">${esc(m.text)}</div></div>`).join('');
- $('#messages').scrollTop=$('#messages').scrollHeight;
+ const box=$('#messages'); const prevTop=box?box.scrollTop:0;
+ box.innerHTML=msgs.map((m,i)=>`<div class="row ${m.from==='me'?'user':''}">${m.from==='them'?`<span class="miniAv ${c.role==='girlfriend'?'girl':'boy'}">${avatarHTML(c)}</span>`:''}<div class="bubble ${m.from==='me'?'user':''}"><span class="bubbleText">${esc(m.text)}</span>${m.from==='them'?`<button type="button" class="listenBtn" data-listen="${c.id}:${i}" aria-label="Listen to ${esc(c.name)}">🔊 Listen</button>`:''}</div></div>`).join('');
+ box.querySelectorAll('[data-listen]').forEach(b=>b.addEventListener('click',()=>{
+   const key=b.dataset.listen;
+   if(speakingKey===key){stopVoice(); renderThread(c,true); return;}
+   const idx=Number(key.split(':').pop()); const msg=(threads[c.id]||[])[idx];
+   if(msg) speakText(msg.text,c,key);
+ }));
+ if(keepScroll) box.scrollTop=prevTop; else box.scrollTop=box.scrollHeight;
  $('#chatHearts').textContent=hearts(msgs.length);
  const notes=(c.notes||[]);$('#memoryStrip').hidden=!notes.length;$('#memoryText').textContent=notes.join(' · ');
  $('#quickRow').hidden=msgs.filter(m=>m.from==='me').length>0;
+ updateVoiceUI();
 }
 function openChat(id){
  current=companions.find(c=>c.id===id)||companions[0];if(!current)return;
@@ -113,20 +228,23 @@ function openChat(id){
  $('#homeView').hidden=true;$('#chatView').hidden=false;
  $('#chatName').textContent=current.name;
  $('#chatMeta').textContent=`AI ${current.role} · ${typeByKey(current.type).label} · ${current.vibe}`;
- const av=$('#chatAvatar');av.className='avatarWrap '+(current.role==='girlfriend'?'girl':'boy');av.textContent=initial(current);
- renderThread(current);$('#composerInput').focus();
+ stopVoice();
+ const av=$('#chatAvatar');av.className='avatarWrap '+(current.role==='girlfriend'?'girl':'boy');av.innerHTML=avatarHTML(current);
+ renderThread(current);updateVoiceUI();$('#composerInput').focus();
 }
 function send(text){
  if(!current||!text.trim())return;
  threads[current.id].push({from:'me',text:text.trim(),at:Date.now()});renderThread(current);persist();
  const c=current;const reply=replyFor(c,text);
  const bubble=document.createElement('div');bubble.className='row';
- bubble.innerHTML=`<span class="miniAv ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span><div class="bubble typing">${esc(c.name)} is typing…</div>`;
+ bubble.innerHTML=`<span class="miniAv ${c.role==='girlfriend'?'girl':'boy'}">${avatarHTML(c)}</span><div class="bubble typing">${esc(c.name)} is typing…</div>`;
  $('#messages').appendChild(bubble);$('#messages').scrollTop=$('#messages').scrollHeight;
- setTimeout(()=>{threads[c.id].push({from:'them',text:reply,at:Date.now()});renderThread(c);persist();},700+Math.random()*500);
+ setTimeout(()=>{threads[c.id].push({from:'them',text:reply,at:Date.now()});renderThread(c);persist();
+   if(autoVoice && current && current.id===c.id){const idx=(threads[c.id].length-1); speakText(reply,c,`${c.id}:${idx}`);}
+ },700+Math.random()*500);
 }
 document.querySelectorAll('.roleCard').forEach(b=>b.addEventListener('click',()=>{
- role=b.dataset.role;document.querySelectorAll('.roleCard').forEach(x=>x.setAttribute('aria-checked',String(x===b)));summary();
+ role=b.dataset.role;chosenPortrait=null;document.querySelectorAll('.roleCard').forEach(x=>x.setAttribute('aria-checked',String(x===b)));summary();
 }));
 $('#nameInput').addEventListener('input',summary);$('#vibeInput').addEventListener('input',summary);
 $('#createBtn').addEventListener('click',()=>{
@@ -136,16 +254,18 @@ $('#createBtn').addEventListener('click',()=>{
  if(!role){$('[data-role="girlfriend"]').focus();return;}
  if(!chosenType){$('#typeError').hidden=false;return;}
  const t=typeByKey(chosenType);
- const c={id:'custom-'+Date.now(),name,role,type:chosenType,vibe:$('#vibeInput').value.trim()||t.vibe,custom:true,notes:[],
+ const c={id:'custom-'+Date.now(),name,role,type:chosenType,portrait:chosenPortrait||suggestedLook(role,chosenType,name),vibe:$('#vibeInput').value.trim()||t.vibe,custom:true,notes:[],
    greet:$('#firstInput').value.trim()||t.greet(name)};
  companions.push(c);threads[c.id]=[{from:'them',text:c.greet,at:Date.now()}];persist();
  openChat(c.id);renderCast();
 });
-$('#backBtn').addEventListener('click',()=>{$('#chatView').hidden=true;$('#homeView').hidden=false;renderCast();window.scrollTo({top:0});});
+$('#backBtn').addEventListener('click',()=>{stopVoice();$('#chatView').hidden=true;$('#homeView').hidden=false;renderCast();window.scrollTo({top:0});});
+$('#voiceToggle')?.addEventListener('click',()=>{autoVoice=!autoVoice; updateVoiceUI(); if(!autoVoice) stopVoice();});
+$('#voiceStop')?.addEventListener('click',()=>{stopVoice(); if(current) renderThread(current,true);});
 $('#composer').addEventListener('submit',e=>{e.preventDefault();const v=$('#composerInput').value;$('#composerInput').value='';send(v);});
 document.querySelectorAll('.quick').forEach(b=>b.addEventListener('click',()=>send(b.textContent)));
 $('#memToggle').addEventListener('click',()=>{$('#memoryForm').hidden=!$('#memoryForm').hidden;if(!$('#memoryForm').hidden)$('#memoryInput').focus();});
 $('#memoryForm').addEventListener('submit',e=>{e.preventDefault();const v=$('#memoryInput').value.trim();if(!v||!current)return;
  current.notes=[...(current.notes||[]),v].slice(-20);const savedC=companions.find(x=>x.id===current.id);if(savedC)savedC.notes=current.notes;
  $('#memoryInput').value='';$('#memoryForm').hidden=true;renderThread(current);persist();});
-renderTypes();renderFilters();renderCast();summary();persist();
+renderTypes();renderFilters();renderHeroCast();renderCast();summary();persist();

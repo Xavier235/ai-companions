@@ -16,7 +16,8 @@
 <main id="homeView">
   <section class="hero">
     <h1>Your AI boyfriend<br>&amp; girlfriend</h1>
-    <p>Pick who you want, choose their particular type, then start chatting. Their type shapes how they talk to you.</p>
+    <p>Pick who you want, choose their particular type, then start chatting. Their type shapes how they talk to you — and how they sound.</p>
+    <div class="heroCast" id="heroCast" aria-label="Starter cast portraits"></div>
   </section>
 
   <section class="panel" aria-labelledby="step1">
@@ -45,6 +46,9 @@
     <label class="fieldLabel" for="nameInput">Name</label>
     <input id="nameInput" class="field" maxlength="30" placeholder="e.g. Temi" autocomplete="off">
     <p class="error" id="nameError" role="alert" hidden>Give your companion a name first.</p>
+    <span class="fieldLabel" id="lookLabel">Pick their look</span>
+    <div class="lookGrid" id="lookGrid" role="radiogroup" aria-labelledby="lookLabel"></div>
+    <p class="hint" id="lookHint">Pick girlfriend or boyfriend first — we will suggest a look that matches their type, and you can choose any face.</p>
     <label class="fieldLabel" for="vibeInput">Extra little touches <span class="hint">(optional)</span></label>
     <input id="vibeInput" class="field" maxlength="60" placeholder="e.g. a little shy, loves late-night talks…" autocomplete="off">
     <label class="fieldLabel" for="firstInput">First message <span class="hint">(optional)</span></label>
@@ -61,7 +65,7 @@
     <div class="castGrid" id="castGrid"></div>
   </section>
 
-  <footer class="foot">Sweethearts are AI companions, not real people. Chats stay in your browser (localStorage). 18+ only. Be kind, but most of all — enjoy the conversation.</footer>
+  <footer class="foot">Sweethearts are AI companions, not real people. Chats stay in your browser (localStorage). 18+ only. Voices use your browser's built-in voices, matched to each companion's type — a cloned real voice would need a paid voice key. Be kind, but most of all — enjoy the conversation.</footer>
 </main>
 
 <main id="chatView" hidden>
@@ -74,6 +78,11 @@
     </div>
     <span class="hearts" id="chatHearts" role="img" aria-label="Bond"></span>
   </header>
+  <div class="voiceBar">
+    <button type="button" class="voiceToggle" id="voiceToggle" aria-pressed="false">🔊 Auto-voice: off</button>
+    <button type="button" class="voiceToggle" id="voiceStop" hidden>■ Stop voice</button>
+    <span class="voiceDesc" id="voiceDesc"></span>
+  </div>
   <div class="memoryStrip" id="memoryStrip" hidden><span class="memLabel">Remembers</span><span id="memoryText"></span></div>
   <div class="messages" id="messages" aria-live="polite"></div>
   <div class="quickRow" id="quickRow">

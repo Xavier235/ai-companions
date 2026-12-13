@@ -20,7 +20,8 @@
     <div class="heroCast" id="heroCast" aria-label="Starter cast portraits"></div>
   </section>
 
-  <section class="panel" id="savedPanel" aria-labelledby="savedTitle">
+  <section class="panel" aria-labelledby="accountTitle"><h2 id="accountTitle">Your account</h2><p class="hint">Log in (free) so your companions, saved chats, moods and memories are saved to your account and follow you across devices. Guest mode still works and saves in this browser.</p><div class="accountForm"><input id="authEmail" class="field" type="email" placeholder="Email" autocomplete="email"><input id="authPass" class="field" type="password" placeholder="Password" autocomplete="current-password"><button type="button" class="primary" id="loginBtn">Log in</button><button type="button" class="voiceToggle" id="signupBtn">Sign up</button><button type="button" class="voiceToggle" id="logoutBtn" hidden>Log out</button></div><p class="hint" id="authState"></p><p class="hint" id="authStatus" aria-live="polite"></p></section>
+<section class="panel" id="savedPanel" aria-labelledby="savedTitle">
     <h2 id="savedTitle"><span class="step">♥</span> Saved conversations <span class="savedCount" id="savedCount">0</span></h2>
     <p class="hint">Every chat is saved in this browser. Resume where you left off, call them, or delete a chat you no longer want.</p>
     <div class="savedList" id="savedList"></div>
@@ -72,7 +73,7 @@
     <div class="castGrid" id="castGrid"></div>
   </section>
 
-  <footer class="foot">Sweethearts are AI companions, not real people. Chats and calls are saved in your browser (localStorage) and can be reopened any time. Calls use your browser voice input where supported, with typing as a fallback. 18+ only. Voices use your browser's built-in voices, matched to each companion's type — a cloned real voice would need a paid voice key. Be kind, but most of all — enjoy the conversation.</footer>
+  <footer class="foot">Sweethearts are AI companions, not real people. Chats and calls are saved in your browser, and to your account when you log in and can be reopened any time. Calls use your browser voice input where supported, with typing as a fallback. 18+ only. Voices use your browser's built-in voices, matched to each companion's type — a cloned real voice would need a paid voice key. Be kind, but most of all — enjoy the conversation.</footer>
 </main>
 
 <main id="chatView" hidden>
@@ -91,7 +92,8 @@
     <button type="button" class="voiceToggle" id="voiceStop" hidden>■ Stop voice</button>
     <span class="voiceDesc" id="voiceDesc"></span>
   </div>
-  <div class="memoryStrip" id="memoryStrip" hidden><span class="memLabel">Remembers</span><span id="memoryText"></span></div>
+  <details class="neuralPanel"><summary>Real neural voice (optional, your own Gemini key)</summary><p class="hint">Paste your own Gemini API key for a much more realistic emotional voice on calls. It is stored only in this browser and sent only to Google. Leave blank to use the built-in browser voice.</p><input id="geminiKeyInput" class="field" type="password" placeholder="Gemini API key (optional)" autocomplete="off"><button type="button" class="voiceToggle" id="geminiSaveBtn">Save voice key</button><button type="button" class="voiceToggle" id="geminiClearBtn">Remove</button><span class="hint" id="geminiStatus"></span></details>
+<div class="memoryStrip" id="memoryStrip" hidden><span class="memLabel">Remembers</span><span id="memoryText"></span></div>
   <div class="messages" id="messages" aria-live="polite"></div>
   <div class="quickRow" id="quickRow">
     <button type="button" class="quick">Say hi</button>
@@ -120,7 +122,7 @@
   </header>
   <section class="callStage" aria-label="Call">
     <div class="callPortrait" id="callPortrait" aria-hidden="true"></div>
-    <span class="callStatus" id="callStatus" role="status">Calling…</span>
+    <span class="callMood" id="callMood" aria-live="polite"></span><span class="callStatus" id="callStatus" role="status">Calling…</span>
     <div class="callCaption" id="callCaption" aria-live="polite"></div>
     <span class="voiceDesc" id="callVoiceDesc"></span>
     <p class="callNote" id="callNote"></p>

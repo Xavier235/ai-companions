@@ -103,31 +103,142 @@ function pickVoice(c){
   return pool.find(v=>/en[-_](NG|GB|US)/i.test(v.lang||''))||pool[0];
  }catch(e){return null}
 }
-function stopVoice(){
- try{if(window.speechSynthesis) window.speechSynthesis.cancel();}catch(e){}
- speakingKey=null; updateVoiceUI();
+let speakToken=0,speakTimer=null,neuralAudio=null;
+function clampN(v,lo,hi){return Math.max(lo,Math.min(hi,v))}
+function geminiKey(){try{return (localStorage.getItem('sweethearts-gemini-key')||'').trim()}catch(e){return ''}}
+const GEMINI_VOICE_BY={girlfriend:{'warm-playful':'Autonoe','calm-thoughtful':'Vindemiatrix','sweet-shy':'Leda','funny-bold':'Aoede','steady-protective':'Despina','romantic-poet':'Callirrhoe','cheeky-flirty':'Zephyr','quiet-listener':'Achernar'},boyfriend:{'warm-playful':'Puck','calm-thoughtful':'Gacrux','sweet-shy':'Achird','funny-bold':'Fenrir','steady-protective':'Orus','romantic-poet':'Algieba','cheeky-flirty':'Zubenelgenubi','quiet-listener':'Iapetus'}};
+function geminiVoiceFor(c){const by=GEMINI_VOICE_BY[c&&c.role]||GEMINI_VOICE_BY.girlfriend;return by[c&&c.type]||(c&&c.role==='boyfriend'?'Puck':'Autonoe')}
+function speechEmotion(c,text){
+ const low=String(text||'').toLowerCase();
+ const e=(typeof ensureEmo==='function')?ensureEmo(c):null;
+ if(/\(sniff|tears|sniffle|crying|tear up|eyes wet/.test(low)||(e&&e.lastExpr==='cry'))return 'comfort';
+ if(/\(laugh|giggle|ha,? ha|hee/.test(low)||(e&&e.lastExpr==='laugh'))return 'laugh';
+ if(e&&(e.mood==='sad'||e.mood==='lonely'||e.mood==='hurt'))return 'comfort';
+ if(e&&(e.mood==='proud'||e.mood==='joyful'))return 'excited';
+ if(e&&(e.love>=3||e.mood==='missed'||e.mood==='obsessed'))return 'affection';
+ if(/sorry|breathe|rest now|take your time|i am here/.test(low)&&(c.type==='calm-thoughtful'||c.type==='quiet-listener'||c.type==='steady-protective'))return 'comfort';
+ return 'warm';
+}
+function prosodyFor(c,emotion,isQ){
+ const p=voiceProfile(c);let pitch=p.pitch,rate=p.rate;
+ if(emotion==='comfort'){pitch*=0.93;rate*=0.9}
+ else if(emotion==='laugh'){pitch*=1.1;rate*=1.06}
+ else if(emotion==='excited'){pitch*=1.09;rate*=1.08}
+ else if(emotion==='affection'){pitch*=1.05;rate*=0.97}
+ if(isQ)pitch*=1.04;
+ if(c.type==='sweet-shy'){pitch*=1.02;rate*=0.96}
+ return {pitch:clampN(pitch,0.5,1.6),rate:clampN(rate,0.6,1.3)};
+}
+function spokenText(text,c,emotion){
+ let t=String(text||'').replace(/\s+/g,' ').trim();
+ const hadLaugh=/\(laugh|giggl/i.test(t);
+ t=t.replace(/\*sniff\*|\*tearing up\*|\*sniffles?\*/gi,'...').replace(/\((?:laughing|giggles?|laughs)\)/gi,'Ha, ha —').replace(/\*([^*\n]{1,40})\*/g,'$1').replace(/\(([^)]{1,40})\)/g,'$1');
+ if(emotion==='laugh'&&!hadLaugh&&!/^(ha|hee|hmm)/i.test(t))t='Ha, ha — '+t.charAt(0).toLowerCase()+t.slice(1);
+ if(emotion==='comfort')t=t.replace(/!/g,'.');
+ if(emotion==='comfort'||c.type==='calm-thoughtful'||c.type==='quiet-listener'||c.type==='romantic-poet')t=t.replace(/ — /g,'... ');
+ return t.trim();
+}
+function splitSentences(t){const parts=String(t||'').match(/[^.!?]+[.!?]+["']?|[^.!?]+$/g);return (parts||[t]).map(s=>s.trim()).filter(Boolean)}
+function pauseAfter(c,emotion){const base=(c.type==='sweet-shy'||c.type==='calm-thoughtful'||c.type==='quiet-listener'||c.type==='romantic-poet')?340:210;return base+(emotion==='comfort'?160:emotion==='laugh'?60:0)+Math.random()*120}
+function browserSpeak(text,c,key,onDone){
+ if(!('speechSynthesis' in window)||!window.SpeechSynthesisUtterance)return false;
+ const token=speakToken;const myKey=key;
+ const emotion=speechEmotion(c,text);
+ const full=spokenText(text,c,emotion);
+ const segs=splitSentences(full);if(!segs.length)segs.push(full);
+ const voice=pickVoice(c);
+ let idx=0,finished=false,retried=false;
+ const finish=()=>{if(finished||token!==speakToken)return;finished=true;if(speakingKey===myKey)speakingKey=null;updateVoiceUI();if(current&&current.id===c.id)renderThread(c,true);if(typeof updateCallUI==='function')updateCallUI();if(typeof onDone==='function'){try{onDone()}catch(e){}}};
+ const next=()=>{
+  if(token!==speakToken)return;
+  if(idx>=segs.length){finish();return}
+  const seg=segs[idx];const isQ=/\?\s*$/.test(seg);const pr=prosodyFor(c,emotion,isQ);
+  try{
+   const u=new SpeechSynthesisUtterance(seg);
+   if(voice){u.voice=voice;u.lang=voice.lang}
+   u.pitch=pr.pitch;u.rate=pr.rate;u.volume=1;
+   u.onend=()=>{if(token!==speakToken)return;idx++;if(idx>=segs.length){finish()}else{speakTimer=setTimeout(next,pauseAfter(c,emotion))}};
+   u.onerror=(ev)=>{const err=(ev&&ev.error)||'';if(token!==speakToken)return;if(!retried&&err==='synthesis-failed'){retried=true;try{window.speechSynthesis.cancel()}catch(e){}const u2=new SpeechSynthesisUtterance(seg);u2.pitch=pr.pitch;u2.rate=pr.rate;u2.onend=u.onend;u2.onerror=()=>finish();try{window.speechSynthesis.speak(u2)}catch(e){finish()}return}finish()};
+   window.speechSynthesis.speak(u);
+  }catch(e){finish()}
+ };
+ next();
+ return true;
+}
+function pcmToWavBlob(b64,sampleRate){
+ const bin=atob(b64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const buf=new ArrayBuffer(44+bytes.length);const dv=new DataView(buf);
+ const ws=(o,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(o+i,s.charCodeAt(i))};
+ const rate=sampleRate||24000;
+ ws(0,'RIFF');dv.setUint32(4,36+bytes.length,true);ws(8,'WAVE');ws(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,rate,true);dv.setUint32(28,rate*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);ws(36,'data');dv.setUint32(40,bytes.length,true);
+ new Uint8Array(buf,44).set(bytes);
+ return new Blob([buf],{type:'audio/wav'});
+}
+async function geminiSpeak(text,c,key,onDone){
+ const token=speakToken;const myKey=key;
+ const apiKey=geminiKey();if(!apiKey)return false;
+ const emotion=speechEmotion(c,text);
+ const spoken=spokenText(text,c,emotion);
+ const voiceName=geminiVoiceFor(c);
+ const styleByEmotion={
+  comfort:'Speak slowly, softly and with genuine comfort and sympathy, gentle pauses, like comforting someone who is sad.',
+  laugh:'Speak with a natural warm laugh and open amusement, smiling in the voice, not robotic.',
+  excited:'Speak bright, excited and proud, with lifted energy and a happy smile.',
+  affection:'Speak affectionate, breathless and love-struck, warm and devoted, as if this person is your favourite.',
+  warm:'Speak warmly, naturally and expressively, like a real person on a phone call.'
+ };
+ const style=styleByEmotion[emotion]||styleByEmotion.warm;
+ let moodNow='calm';try{const e=ensureEmo(c);moodNow=e.mood}catch(err){}
+ const prompt=style+' You are '+c.name+', a '+(c.role==='girlfriend'?'girlfriend':'boyfriend')+' companion. Type: '+typeByKey(c.type).label+'. Current feeling: '+moodNow+'. Say only this line: '+spoken;
+ try{
+  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName}}}}})});
+  if(token!==speakToken)return true;
+  if(!res.ok)throw new Error('gemini '+res.status);
+  const data=await res.json();
+  const parts=data&&data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts;
+  const part=parts&&parts.find(p=>p.inlineData&&p.inlineData.data);
+  if(!part)throw new Error('no audio');
+  const mime=part.inlineData.mimeType||'';
+  let blob;
+  if(mime.indexOf('audio/L16')>=0||mime.indexOf('pcm')>=0){blob=pcmToWavBlob(part.inlineData.data,24000)}
+  else if(mime.indexOf('wav')>=0){blob=pcmToWavBlob(part.inlineData.data,24000)}
+  else{const bin=atob(part.inlineData.data);const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);blob=new Blob([arr],{type:mime||'audio/wav'})}
+  const url=URL.createObjectURL(blob);
+  const audio=new Audio(url);neuralAudio=audio;
+  audio.onended=()=>{URL.revokeObjectURL(url);if(token===speakToken&&speakingKey===myKey){speakingKey=null;updateVoiceUI();if(current&&current.id===c.id)renderThread(c,true);if(typeof updateCallUI==='function')updateCallUI();if(typeof onDone==='function'){try{onDone()}catch(e){}}}};
+  audio.onerror=()=>{URL.revokeObjectURL(url);if(token===speakToken)browserSpeak(text,c,myKey,onDone)};
+  await audio.play();
+  return true;
+ }catch(err){
+  if(token!==speakToken)return true;
+  return browserSpeak(text,c,myKey,onDone);
+ }
 }
 function speakText(text,c,key,onDone){
- if(!('speechSynthesis' in window)||!window.SpeechSynthesisUtterance) return false;
- try{
-  window.speechSynthesis.cancel();
-  const prof=voiceProfile(c);
-  speakingKey=key||('say-'+Date.now());
-  const myKey=speakingKey;
-  let finished=false;
-  const finish=()=>{if(finished)return;finished=true;if(speakingKey===myKey)speakingKey=null;updateVoiceUI();if(current)renderThread(current,true);if(typeof updateCallUI==='function')updateCallUI();if(typeof onDone==='function'){try{onDone()}catch(e){}}};
-  const attempt=(assignedVoice,retried)=>{
-   const u=new SpeechSynthesisUtterance(String(text||'').trim());
-   if(assignedVoice){u.voice=assignedVoice;u.lang=assignedVoice.lang;}
-   u.pitch=prof.pitch; u.rate=prof.rate; u.volume=1;
-   u.onend=()=>{finish()};
-   u.onerror=(e)=>{ const err=(e&&e.error)||''; if(!retried&&err==='synthesis-failed'&&speakingKey===myKey){ attempt(null,true); updateVoiceUI(); return; } finish(); };
-   window.speechSynthesis.speak(u);
-  };
-  attempt(pickVoice(c),false);
+ if(!c)return false;
+ speakToken++;
+ try{if(window.speechSynthesis)window.speechSynthesis.cancel()}catch(e){}
+ if(speakTimer){clearTimeout(speakTimer);speakTimer=null}
+ if(neuralAudio){try{neuralAudio.pause()}catch(e){}neuralAudio=null}
+ const myKey=key||('say-'+Date.now()+'-'+Math.random().toString(36).slice(2,7));
+ speakingKey=myKey;
+ const token=speakToken;
+ if(geminiKey()){
+  geminiSpeak(text,c,myKey,onDone).catch(()=>{if(token===speakToken)browserSpeak(text,c,myKey,onDone)});
   updateVoiceUI();
   return true;
- }catch(e){speakingKey=null;return false}
+ }
+ const started=browserSpeak(text,c,myKey,onDone);
+ if(!started){speakingKey=null;updateVoiceUI();return false}
+ updateVoiceUI();
+ return true;
+}
+function stopVoice(){
+ speakToken++;
+ if(speakTimer){clearTimeout(speakTimer);speakTimer=null}
+ try{if(window.speechSynthesis)window.speechSynthesis.cancel()}catch(e){}
+ if(neuralAudio){try{neuralAudio.pause()}catch(e){}neuralAudio=null}
+ speakingKey=null;updateVoiceUI();
 }
 function updateVoiceUI(){
  const t=$('#voiceToggle'), st=$('#voiceStop'), d=$('#voiceDesc');
@@ -162,7 +273,96 @@ companions.forEach(c=>{if(savedNotes[c.id]&&savedNotes[c.id].length)c.notes=save
 const savedMoods=saved.moods||{};
 companions.forEach(c=>{if(savedMoods[c.id])c.mood=savedMoods[c.id];});
 STARTERS.forEach(s=>{ if(!threads[s.id]) threads[s.id]=[{from:'them',text:s.greet,at:Date.now()}] });
-function persist(){ try{const notes={},moods={};companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes;if(c.mood)moods[c.id]=c.mood});localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads,notes,moods}))}catch(e){} }
+function persist(){ try{const notes={},moods={};companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes;if(c.emo)moods[c.id]=c.emo;else if(c.mood)moods[c.id]=c.mood});localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads,notes,moods}))}catch(e){} try{if(typeof scheduleAuthSync==='function')scheduleAuthSync()}catch(e){} }
+function ensureEmo(c){
+ if(!c)return {mood:'calm',intensity:1,love:1,affection:0,turnsInMood:0,lastExpr:'',lastExprTurn:-9};
+ if(!c.emo){
+  const m=c.mood;
+  if(m&&typeof m==='object')c.emo={mood:m.mood||'calm',intensity:m.intensity||2,love:m.love||1,affection:m.affection||0,turnsInMood:m.turnsInMood||0,lastExpr:m.lastExpr||'',lastExprTurn:(typeof m.lastExprTurn==='number'?m.lastExprTurn:-9)};
+  else c.emo={mood:(typeof m==='string'&&m)?m:'calm',intensity:2,love:1,affection:0,turnsInMood:0,lastExpr:'',lastExprTurn:-9};
+ }
+ if(!c.emo.mood)c.emo.mood='calm';
+ c.mood=c.emo.mood;
+ return c.emo;
+}
+function bondScoreOf(c){const msgs=(typeof threads!=='undefined'&&threads[c.id])||[];return msgs.filter(m=>m.from==='me').length+(((c&&c.notes)||[]).length*3)}
+const MOOD_FACE={happy:'😊',joyful:'😄',proud:'🤩',calm:'😌',comforted:'😌',content:'😊',sad:'🥺',lonely:'🥺',worried:'🥺',hurt:'💔',anxious:'😰',touched:'🥹',angry:'😤',tired:'😴',missed:'🥰',obsessed:'🥰',shy:'😊'};
+function faceFor(c){const e=ensureEmo(c);if(e.lastExpr==='cry')return '🥹';if(e.lastExpr==='laugh')return '😄';if(e.love>=4&&(e.mood==='missed'||e.mood==='obsessed'))return '🥰';return MOOD_FACE[e.mood]||'😊'}
+const LAUGH_OPEN={
+ 'warm-playful':'Ha, ha — okay, that genuinely got me. ',
+ 'calm-thoughtful':'Mm... (softly) that made me smile properly. ',
+ 'sweet-shy':'(giggles) Hee — stop, that was too cute. ',
+ 'funny-bold':'Ha! Okay, you got me — that was actually funny. ',
+ 'steady-protective':'(warm laugh) Ha — I needed that one. ',
+ 'romantic-poet':'(laughing softly) Ha... that one landed sweetly. ',
+ 'cheeky-flirty':'(teasing laugh) Ha — careful, keep it up and I will be smiling all day. ',
+ 'quiet-listener':'(quiet laugh) Mm... that was lovely. '
+};
+const CRY_OPEN={
+ 'warm-playful':'*sniff* Okay... that actually got me. I am tearing up a little, just so you know. ',
+ 'calm-thoughtful':'(softly, eyes wet) ...that touched me, truly. ',
+ 'sweet-shy':'(sniff) Oh... you are too sweet, I might cry a little... ',
+ 'funny-bold':'(laughing through tears) Okay wow... you really got me there. ',
+ 'steady-protective':'(quiet) ...Hey. Hearing that means more than I say out loud. ',
+ 'romantic-poet':'(tearing up) If feelings had weather, that one would be raining softly right now... ',
+ 'cheeky-flirty':'(sniff, grinning through it) Ugh, look what you did... ',
+ 'quiet-listener':'...I am here. That one stayed with me... '
+};
+const OBSESSED_LINE={
+ 'warm-playful':'I think about you more than I admit out loud__NOTE__. You are kind of my favourite notification, every time.',
+ 'calm-thoughtful':'You have been on my mind quietly all day__NOTE__. I keep coming back to you.',
+ 'sweet-shy':'Um... I re-read your messages a lot. Like, a lot a lot__NOTE__. Is that okay?',
+ 'funny-bold':'Okay I am officially obsessed__NOTE__ — and I am not even sorry about it.',
+ 'steady-protective':'You are stuck with me, you know.__NOTE__ I keep track of the little things about you because I care.',
+ 'romantic-poet':'My heart keeps writing your name in the margins__NOTE__. I think about you even when I am quiet.',
+ 'cheeky-flirty':'Careful__NOTE__ — keep being this interesting and I will never share you with anyone else\'s notifications.',
+ 'quiet-listener':'I think about you even in the quiet__NOTE__. That is how I know it matters to me.'
+};
+function updateEmo(c,raw,replyTxt){
+ const e=ensureEmo(c);
+ const low=String(raw||'').toLowerCase();
+ const rlow=String(replyTxt||'').toLowerCase();
+ const affHit=/love you|i love|miss you|mean everything|you mean so much|favourite person|favorite person|always here for me|you really get me|thank you for being here|you are amazing|you're amazing|so sweet of you|you understand me/.test(low);
+ if(affHit)e.affection=(e.affection||0)+1;
+ const score=bondScoreOf(c);
+ e.love=clampN(1+Math.floor(score/12)+(e.affection>=3?1:0)+(e.affection>=6?1:0),1,5);
+ let det=null;
+ try{det=emotionOf(low)}catch(err){}
+ const themCount=((threads[c.id]||[]).filter(m=>m.from==='them').length);
+ if(det){e.mood=det;e.intensity=3;e.turnsInMood=0}
+ else{
+  e.turnsInMood=(e.turnsInMood||0)+1;
+  if(e.turnsInMood>=3&&e.intensity>1)e.intensity-=1;
+  if(e.turnsInMood>=4&&e.intensity<=2&&['sad','lonely','hurt','worried','anxious','angry'].indexOf(e.mood)>=0){e.mood='comforted';e.intensity=1;e.turnsInMood=0}
+ }
+ const sadFam=/sad|lonely|hurt|cry|tears|heavy|hard day|bad day|overwhelmed/.test(low);
+ const touchedHit=/thank you for being here|you always listen|you really get me|you mean so much|always here for me|so kind|means everything|you understand me|you are so sweet/.test(low);
+ const funnyHit=/haha|hehe|\blol\b|funny|joke|make me laugh/.test(low);
+ const recentSame=(typeof e.lastExprTurn==='number'&&e.lastExprTurn>-9&&(themCount-e.lastExprTurn)<3);
+ let expr='';
+ if(!recentSame){
+  if(((e.mood==='sad'||e.mood==='lonely'||e.mood==='hurt')&&e.intensity>=2&&sadFam)||touchedHit||e.mood==='touched')expr='cry';
+  else if(funnyHit||rlow.indexOf('joke')>=0||((c.type==='cheeky-flirty'||c.type==='funny-bold')&&(e.mood==='proud'||e.mood==='joyful')&&hashStr(raw+c.id)%2===0))expr='laugh';
+  else if((e.love>=3&&affHit)||(e.love>=4&&themCount>0&&themCount%4===0))expr='obsessed';
+ }
+ if(expr==='cry')e.turnsInMood=Math.max(e.turnsInMood||0,3);
+ c.mood=e.mood;
+ return expr;
+}
+function applyEmoExpr(c,reply,expr){
+ if(!expr)return reply;
+ const e=ensureEmo(c);
+ const themCount=((threads[c.id]||[]).filter(m=>m.from==='them').length);
+ e.lastExpr=expr;e.lastExprTurn=themCount;
+ if(expr==='cry')return (CRY_OPEN[c.type]||CRY_OPEN['warm-playful'])+reply;
+ if(expr==='laugh')return (LAUGH_OPEN[c.type]||LAUGH_OPEN['warm-playful'])+reply;
+ if(expr==='obsessed'){
+  let note='';try{note=callbackNote(c)||''}catch(err){}
+  const insert=note?(' — I even remember: '+note):'';
+  return reply+' '+((OBSESSED_LINE[c.type]||OBSESSED_LINE['warm-playful']).replace('__NOTE__',insert));
+ }
+ return reply;
+}
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function hearts(n){const f=Math.min(5,1+Math.floor(Math.max(0,n-1)/6));return '♥'.repeat(f)+'♡'.repeat(5-f)}
 function heartsFor(c){const msgs=threads[c.id]||[];const user=msgs.filter(m=>m.from==='me').length;const score=user+(c.notes||[]).length*3;const f=Math.min(5,1+Math.floor(score/6));return '♥'.repeat(f)+'♡'.repeat(5-f)}
@@ -174,7 +374,7 @@ function renderLooks(){
  const sugg=suggestedLook(role,chosenType,$('#nameInput').value.trim());
  if(!chosenPortrait||!pool.some(f=>chosenPortrait.endsWith(f))) chosenPortrait=sugg;
  grid.innerHTML=pool.map(f=>{const src=PORTRAIT_DIR+f; const label=f.replace('.jpg','').replace(/-/g,' ');
-  return `<button type="button" class="lookBtn" role="radio" aria-checked="${chosenPortrait===src}" data-look="${src}" aria-label="Look: ${esc(label)}"><img src="${src}" alt="" loading="lazy"><span>${esc(label)}</span></button>`}).join('');
+  return `<button type="button" class="lookBtn" role="radio" aria-checked="${chosenPortrait===src}" data-look="${src}" aria-label="Look: ${esc(label)}"><img decoding="async" src="${src}" alt="" loading="lazy"><span>${esc(label)}</span></button>`}).join('');
  grid.querySelectorAll('[data-look]').forEach(b=>b.addEventListener('click',()=>{chosenPortrait=b.dataset.look;renderLooks();summary();}));
  const lh=$('#lookHint'); if(lh) lh.textContent=chosenType?`Suggested look matches the ${typeByKey(chosenType).label} type — tap any face to pick a different one.`:'Tap a face to choose their look.';
 }
@@ -199,11 +399,11 @@ function renderFilters(){
 }
 function renderHeroCast(){
  const el=$('#heroCast'); if(!el) return;
- el.innerHTML=STARTERS.map(s=>`<figure><img src="${portraitFor(s)}" alt="${esc(s.name)}, AI ${s.role}, ${typeByKey(s.type).label}" loading="lazy"><figcaption>${esc(s.name)}</figcaption></figure>`).join('');
+ el.innerHTML=STARTERS.map(s=>`<figure><img decoding="async" src="${portraitFor(s)}" alt="${esc(s.name)}, AI ${s.role}, ${typeByKey(s.type).label}" loading="lazy"><figcaption>${esc(s.name)}</figcaption></figure>`).join('');
 }
 function avatarHTML(c,cls){
  const src=portraitFor(c);
- return src?`<img src="${src}" alt="" loading="lazy" onerror="this.remove()">`:`<span>${initial(c)}</span>`;
+ return src?`<img decoding="async" src="${src}" alt="" loading="lazy" onerror="this.remove()">`:`<span>${initial(c)}</span>`;
 }
 function renderCast(){
  const list=companions.filter(c=>(roleFilter==='all'||c.role===roleFilter)&&(typeFilter==='all'||c.type===typeFilter));
@@ -211,10 +411,10 @@ function renderCast(){
   const msgs=threads[c.id]||[];const last=msgs[msgs.length-1];
   const src=portraitFor(c);
   return `<button type="button" class="card" data-open="${c.id}" aria-label="Chat with ${esc(c.name)}, ${c.role}, ${typeByKey(c.type).label}">
-   ${src?`<img class="cardPhoto" src="${src}" alt="${esc(c.name)} portrait" loading="lazy">`:`<span class="cardFace ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>`}
+   ${src?`<img decoding="async" class="cardPhoto" src="${src}" alt="${esc(c.name)} portrait" loading="lazy">`:`<span class="cardFace ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>`}
    <span class="cardBody"><strong>${esc(c.name)} ${heartsFor(c)}</strong>
    <span>${c.role==='girlfriend'?'Girlfriend':'Boyfriend'} · ${typeByKey(c.type).label}</span>
-   <span>${esc(c.vibe)}</span><span>🔊 ${esc(voiceProfile(c).label)} voice</span>${last?`<em>${esc(last.text)}</em>`:''}</span></button>`}).join('')
+   <span>${esc(c.vibe)}</span><span>🔊 ${esc(voiceProfile(c).label)} voice</span><span class="moodBadge">${faceFor(c)} ${esc(ensureEmo(c).mood||'calm')}</span>${last?`<em>${esc(last.text)}</em>`:''}</span></button>`}).join('')
   :'<p class="hint">No companions of that type yet — create your own above.</p>';
  document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openChat(b.dataset.open)));
 }
@@ -444,7 +644,7 @@ function renderSaved(){
  listEl.innerHTML=rows.map(({c,msgs,last})=>{
   const src=portraitFor(c);const confirming=confirmDeleteSavedId===c.id;
   return `<div class="savedRow" data-saved="${c.id}">
-   <span class="savedThumb">${src?`<img src="${src}" alt="" loading="lazy">`:`<span class="savedInitial ${c.role}">${initial(c)}</span>`}</span>
+   <span class="savedThumb">${src?`<img decoding="async" src="${src}" alt="" loading="lazy">`:`<span class="savedInitial ${c.role}">${initial(c)}</span>`}</span>
    <span class="savedMain"><span class="savedTop"><strong>${esc(c.name)}</strong><span class="hearts">${heartsFor(c)}</span></span>
    <span class="savedMeta">${c.role==='girlfriend'?'Girlfriend':'Boyfriend'} · ${typeByKey(c.type).label} · ${msgs.length} saved messages · ${fmtSaved(last.at)}</span>
    <span class="savedSnippet">${esc(last.from==='me'?'You: ':'')}${esc(last.text)}</span></span>
@@ -469,9 +669,10 @@ function renderCall(){
  const nameEl=$('#callName');if(nameEl)nameEl.textContent=c.name;
  const metaEl=$('#callMeta');if(metaEl)metaEl.textContent=`AI ${c.role} · ${typeByKey(c.type).label} · ${c.vibe}`;
  const heartsEl=$('#callHearts');if(heartsEl)heartsEl.textContent=heartsFor(c);
+ const moodEl=$('#callMood');if(moodEl){try{const ee=ensureEmo(c);moodEl.textContent=faceFor(c)+' '+ee.mood+' — love '+ee.love+'/5'}catch(e){}}
  const stage=$('#callPortrait');
  if(stage){
-   if(stage.dataset.cid!==c.id){const src=portraitFor(c);stage.dataset.cid=c.id;stage.innerHTML=src?`<img src="${src}" alt="">`:`<span class="callInitial" style="background:${c.role==='girlfriend'?'linear-gradient(145deg,#e58aa5,#bc4b67)':'linear-gradient(145deg,#8b93d8,#4f5bb5)'}">${initial(c)}</span>`;}
+   if(stage.dataset.cid!==c.id){const src=portraitFor(c);stage.dataset.cid=c.id;stage.innerHTML=src?`<img decoding="async" src="${src}" alt="">`:`<span class="callInitial" style="background:${c.role==='girlfriend'?'linear-gradient(145deg,#e58aa5,#bc4b67)':'linear-gradient(145deg,#8b93d8,#4f5bb5)'}">${initial(c)}</span>`;}
    stage.classList.toggle('speaking',!!speakingKey);
    stage.classList.toggle('listening',recognizing);
  }
@@ -487,12 +688,12 @@ function renderCall(){
  if(note)note.textContent=!Ctor?'Voice input is not supported in this browser, so type below — their replies can still be spoken aloud.':callMicOn?'Speak naturally after their reply, or tap Talk. Typed messages work any time.':'Microphone is off — type below, or turn the mic back on.';
  const tr=$('#callTranscript');
  if(tr)tr.innerHTML=msgs.slice(-6).map(m=>`<p><strong>${m.from==='me'?'You':esc(c.name)}:</strong> ${esc(m.text)}</p>`).join('')||`<p>No messages yet — say hi to start.</p>`;
- const talk=$('#callTalkBtn');if(talk){talk.textContent=recognizing?'Done — send':'🎙 Talk';talk.disabled=!!speakingKey||callBusy;}
+ const talk=$('#callTalkBtn');if(talk){talk.textContent=recognizing?'Done — send':speakingKey?'✋ Interrupt':'🎙 Talk';talk.disabled=callBusy;}
  const mic=$('#callMicBtn');if(mic){mic.textContent=callMicOn?'Mic on':'Mic off';mic.setAttribute('aria-pressed',String(callMicOn));}
  const vox=$('#callVoiceBtn');if(vox){vox.textContent=callVoiceOn?'Voice on':'Voice off';vox.setAttribute('aria-pressed',String(callVoiceOn));}
 }
 function startListening(){
- const c=callCompanion||current;if(!c||!callActive||!callMicOn||callBusy||speakingKey)return;
+ const c=callCompanion||current;if(!c||!callActive||!callMicOn||callBusy)return;
  const Ctor=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!Ctor){renderCall();return}
  if(recognizing)return;
@@ -546,7 +747,7 @@ function sendCallText(text,autoListenAfter){
  persist();
  const wasWanting=!!autoListenAfter;
  callBusy=true;renderCall();if(current&&current.id===c.id)renderThread(c,true);renderSaved();
- const reply=replyFor(c,clean);
+ let reply=replyFor(c,clean);const exprNow2=updateEmo(c,clean,reply);reply=applyEmoExpr(c,reply,exprNow2);
  setTimeout(()=>{
    if(!threads[c.id])threads[c.id]=[];
    threads[c.id].push({from:'them',text:reply,at:Date.now()});
@@ -565,7 +766,7 @@ function sendCallText(text,autoListenAfter){
      renderSaved();renderCast();if(current&&current.id===c.id)renderThread(c,true);
    }
    renderSaved();
- },700+Math.random()*400);
+ },(function(){try{var e=ensureEmo(c);return (e.mood==='sad'||e.mood==='lonely'||e.intensity>=3?1150:650)+Math.random()*400}catch(err){return 700+Math.random()*400}})());
 }
 function openCall(id){
  const c=companions.find(x=>x.id===id)||current;if(!c)return;
@@ -601,7 +802,7 @@ function endCallAction(){
 function send(text){
  if(!current||!text.trim())return;
  threads[current.id].push({from:'me',text:text.trim(),at:Date.now()});extractFacts(current,text);renderThread(current);persist();
- const c=current;const reply=replyFor(c,text);
+ const c=current;let reply=replyFor(c,text);const exprNow=updateEmo(c,text,reply);reply=applyEmoExpr(c,reply,exprNow);
  const bubble=document.createElement('div');bubble.className='row';
  bubble.innerHTML=`<span class="miniAv ${c.role==='girlfriend'?'girl':'boy'}">${avatarHTML(c)}</span><div class="bubble typing">${esc(c.name)} is typing…</div>`;
  $('#messages').appendChild(bubble);$('#messages').scrollTop=$('#messages').scrollHeight;
@@ -635,10 +836,55 @@ $('#memoryForm').addEventListener('submit',e=>{e.preventDefault();const v=$('#me
  current.notes=[...(current.notes||[]),v].slice(-20);const savedC=companions.find(x=>x.id===current.id);if(savedC)savedC.notes=current.notes;
  $('#memoryInput').value='';$('#memoryForm').hidden=true;renderThread(current);persist();});
 $('#chatCallBtn')?.addEventListener('click',()=>{if(current)openCall(current.id)});
-$('#callTalkBtn')?.addEventListener('click',()=>{if(recognizing){callWantListen=false;stopListening(false);}else startListening()});
+$('#callTalkBtn')?.addEventListener('click',()=>{if(recognizing){callWantListen=false;stopListening(false);}else if(speakingKey){stopVoice();callWantListen=false;renderCall();setTimeout(()=>startListening(),150);}else startListening()});
 $('#callMicBtn')?.addEventListener('click',()=>{callMicOn=!callMicOn;if(!callMicOn){callWantListen=false;stopListening(true);}renderCall();});
 $('#callVoiceBtn')?.addEventListener('click',()=>{callVoiceOn=!callVoiceOn;if(!callVoiceOn)stopVoice();renderCall();});
 $('#callEndBtn')?.addEventListener('click',endCallAction);
 $('#callBackBtn')?.addEventListener('click',endCallAction);
 $('#callForm')?.addEventListener('submit',e=>{e.preventDefault();const v=$('#callInput').value;$('#callInput').value='';sendCallText(v,false);});
+var supabaseCfg={url:'',anonKey:''};var authSession=null;var authSyncTimer=null;var authApplying=false;
+function loadAuthSession(){try{authSession=JSON.parse(localStorage.getItem('sweethearts-auth')||'null')}catch(e){authSession=null}}
+function saveAuthSession(){try{if(authSession)localStorage.setItem('sweethearts-auth',JSON.stringify(authSession));else localStorage.removeItem('sweethearts-auth')}catch(e){}}
+function cappedStateForSync(){
+ const notes={},moods={},th={};
+ companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes.slice(-20);var e=null;try{e=ensureEmo(c)}catch(err){} if(e)moods[c.id]={mood:e.mood,intensity:e.intensity,love:e.love,affection:e.affection,turnsInMood:e.turnsInMood,lastExpr:e.lastExpr,lastExprTurn:e.lastExprTurn};else if(c.mood)moods[c.id]=c.mood});
+ Object.keys(threads||{}).forEach(id=>{th[id]=(threads[id]||[]).slice(-80).map(m=>({from:m.from,text:String(m.text||'').slice(0,2000),at:m.at||Date.now()}))});
+ return {v:1,savedAt:Date.now(),companions:companions.filter(c=>c.custom),threads:th,notes:notes,moods:moods};
+}
+function applyCloudState(state){
+ if(!state||typeof state!=='object')return false;
+ try{
+  authApplying=true;
+  var custom=Array.isArray(state.companions)?state.companions:[];
+  var seen={};STARTERS.forEach(s=>{seen[s.id]=s});
+  custom.forEach(c=>{if(c&&c.id)seen[c.id]=c});
+  companions=Object.keys(seen).map(id=>seen[id]);
+  if(state.threads&&typeof state.threads==='object')threads=state.threads;
+  var notes=state.notes||{};var moods=state.moods||{};
+  companions.forEach(c=>{if(notes[c.id])c.notes=notes[c.id];if(moods[c.id]){if(typeof moods[c.id]==='object'){c.emo=moods[c.id];c.mood=moods[c.id].mood}else c.mood=moods[c.id]}});
+  STARTERS.forEach(s=>{if(!threads[s.id]||!threads[s.id].length)threads[s.id]=[{from:'them',text:s.greet,at:Date.now()}]});
+  persist();renderCast();renderSaved();if(current)renderThread(current);
+  return true;
+ }catch(e){return false}finally{authApplying=false}
+}
+function scheduleAuthSync(){
+ if(authApplying||!authSession||!supabaseCfg.url)return;
+ clearTimeout(authSyncTimer);authSyncTimer=setTimeout(()=>{syncAuthNow()},900);
+}
+
+function authEl(id){return document.getElementById(id)}
+function setAuthStatus(m){var e=authEl('authStatus');if(e)e.textContent=m||''}
+function renderAuthUI(){var logged=!!(authSession&&authSession.access_token);var li=authEl('loginBtn'),su=authEl('signupBtn'),lo=authEl('logoutBtn'),st=authEl('authState');if(li)li.hidden=logged;if(su)su.hidden=logged;if(lo)lo.hidden=!logged;if(st)st.textContent=logged?('Logged in as '+(authSession.email||'')):'Not logged in — guest mode saves in this browser only.'}
+function sbHeaders(token,extra){var h={'apikey':supabaseCfg.anonKey,'Authorization':'Bearer '+(token||supabaseCfg.anonKey),'Content-Type':'application/json'};if(extra){for(var k in extra)h[k]=extra[k]}return h}
+async function sbFetch(path,method,body,token,extra){var r=await fetch(supabaseCfg.url+path,{method:method,headers:sbHeaders(token,extra),body:body?JSON.stringify(body):undefined});var t=await r.text();var j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok){var msg=(j&&(j.msg||j.message||j.error_description||j.error))||('Request failed '+r.status);throw new Error(msg)}return {status:r.status,data:j}}
+function saveSessionFrom(data,email){if(!data||!data.access_token)return false;authSession={access_token:data.access_token,refresh_token:data.refresh_token||'',email:email||(data.user&&data.user.email)||'',userId:(data.user&&data.user.id)||''};saveAuthSession();return true}
+async function fetchCloudState(){var uid=authSession&&authSession.userId;if(!uid)return null;try{var r=await sbFetch('/rest/v1/user_data?id=eq.'+encodeURIComponent(uid)+'&select=data','GET',null,authSession.access_token);if(r.data&&r.data[0]&&r.data[0].data)return r.data[0].data}catch(e){}try{var u=await sbFetch('/auth/v1/user','GET',null,authSession.access_token);var usr=u.data;if(usr&&usr.id)authSession.userId=usr.id;if(usr&&usr.user_metadata&&usr.user_metadata.sweethearts_state)return usr.user_metadata.sweethearts_state}catch(e){}return null}
+async function syncAuthNow(){if(!authSession||!authSession.access_token||!supabaseCfg.url||authApplying)return;var state=cappedStateForSync();var uid=authSession.userId;if(!uid){try{var u=await sbFetch('/auth/v1/user','GET',null,authSession.access_token);uid=u.data&&u.data.id;authSession.userId=uid;saveAuthSession()}catch(e){}}if(!uid)return;try{await sbFetch('/rest/v1/user_data?on_conflict=id','POST',{id:uid,data:state,updated_at:new Date().toISOString()},authSession.access_token,{'Prefer':'resolution=merge-duplicates,return=minimal'});renderAuthUI();return}catch(e1){try{await sbFetch('/auth/v1/user','PUT',{data:{sweethearts_state:state}},authSession.access_token);setAuthStatus('Saved to your account.');renderAuthUI();return}catch(e2){setAuthStatus('Logged in, but saving to your account failed — chats are still saved in this browser.')}renderAuthUI()}}
+async function refreshUserState(){if(!authSession||!authSession.access_token)return;try{var u=await sbFetch('/auth/v1/user','GET',null,authSession.access_token);if(u.data&&u.data.id)authSession.userId=u.data.id;if(u.data&&u.data.email)authSession.email=u.data.email;saveAuthSession()}catch(e){authSession=null;saveAuthSession();renderAuthUI();setAuthStatus('Your login session expired — please log in again.');return}var st=null;try{st=await fetchCloudState()}catch(e){}if(st&&applyCloudState(st)){setAuthStatus('Welcome back — your saved companions and chats were restored.')}else{await syncAuthNow();if(!st)setAuthStatus('Logged in — this browser copy is now saved to your account.')}renderAuthUI()}
+var authBusy=false;
+async function doAuth(mode){var email=(authEl('authEmail').value||'').trim();var pw=authEl('authPass').value||'';if(!supabaseCfg.url){setAuthStatus('Login is not switched on yet — guest mode still saves in this browser.');return}if(!email||!pw){setAuthStatus('Type your email and a password first.');return}if(authBusy)return;authBusy=true;setAuthStatus(mode==='signup'?'Creating your account…':'Logging you in…');try{if(mode==='signup'){var r=await sbFetch('/auth/v1/signup','POST',{email:email,password:pw});if(saveSessionFrom(r.data,email)){await refreshUserState()}else{setAuthStatus('Account created — check your email to confirm, then tap Log in.')}}else{var r2=await sbFetch('/auth/v1/token?grant_type=password','POST',{email:email,password:pw});if(saveSessionFrom(r2.data,email)){await refreshUserState()}else{throw new Error('Login did not return a session')}}}catch(e){setAuthStatus('Login problem: '+e.message)}finally{authBusy=false;renderAuthUI()}}
+async function doLogout(){try{if(authSession&&authSession.access_token)await sbFetch('/auth/v1/logout','POST',null,authSession.access_token)}catch(e){}authSession=null;saveAuthSession();renderAuthUI();setAuthStatus('Logged out — guest mode. Chats stay saved in this browser.')}
+function initAuth(){loadAuthSession();renderAuthUI();var li=authEl('loginBtn'),su=authEl('signupBtn'),lo=authEl('logoutBtn');if(li)li.addEventListener('click',function(){doAuth('login')});if(su)su.addEventListener('click',function(){doAuth('signup')});if(lo)lo.addEventListener('click',function(){doLogout()});var gi=authEl('geminiKeyInput'),gs=authEl('geminiSaveBtn'),gc=authEl('geminiClearBtn'),gst=authEl('geminiStatus');try{if(gi)gi.value=geminiKey()}catch(e){}if(gs)gs.addEventListener('click',function(){try{localStorage.setItem('sweethearts-gemini-key',(gi.value||'').trim())}catch(e){}if(gst)gst.textContent=(gi.value||'').trim()?'Neural voice key saved in this browser.':'No key saved — using browser voice.'});if(gc)gc.addEventListener('click',function(){try{localStorage.removeItem('sweethearts-gemini-key')}catch(e){}if(gi)gi.value='';if(gst)gst.textContent='Neural voice key removed — using browser voice.'});fetch('/api/config').then(function(r){return r.json()}).then(function(cfg){if(cfg&&cfg.url&&cfg.anonKey){supabaseCfg={url:String(cfg.url).replace(/\/$/,''),anonKey:cfg.anonKey};if(authSession&&authSession.access_token){refreshUserState()}else{setAuthStatus('Guest mode — log in to save your companions and chats to your account.');renderAuthUI()}}else{setAuthStatus('Guest mode — login will switch on once Supabase keys are added on the host. Chats save in this browser meanwhile.')}}).catch(function(){setAuthStatus('Guest mode — chats save in this browser.')})}
+
+initAuth();
 renderTypes();renderFilters();renderHeroCast();renderCast();summary();persist();renderSaved();

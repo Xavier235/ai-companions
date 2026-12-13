@@ -155,3 +155,12 @@ body{background:radial-gradient(900px 420px at 12% -80px,#fbe3e9,transparent 62%
 .callTyped{flex:none;display:flex;gap:8px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));width:100%;max-width:620px;margin:0 auto}
 .callTyped input{flex:1;min-height:50px;border-radius:999px;border:1px solid var(--border);padding:0 18px;font-size:16px;min-width:0;background:#fff;color:var(--text)}
 @media(prefers-reduced-motion:reduce){.card,.heroCast figure,.lookBtn,.callPortrait{transition:none;animation:none;transform:none}}
+
+.accountForm{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.accountForm .field{flex:1 1 170px;width:auto}
+.moodBadge{display:inline-block;margin-top:2px;font-size:12px;font-weight:700;color:var(--strong);background:var(--softsel);border-radius:999px;padding:2px 9px}
+.callMood{display:inline-block;font-weight:700;color:var(--strong);background:rgba(255,255,255,.85);border-radius:999px;padding:4px 12px;font-size:14px}
+.neuralPanel{background:#fff;padding:8px 14px;border-bottom:1px solid var(--border)}
+.neuralPanel summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--strong)}
+.neuralPanel .field{display:inline-block;width:min(320px,90%);margin:6px 6px 6px 0}
+.neuralPanel .voiceToggle{margin:6px 6px 6px 0}

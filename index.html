@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sweethearts — AI Boyfriends & Girlfriends</title>
 <meta name="description" content="Pick your AI boyfriend or girlfriend, choose their type, and start chatting.">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" as="image" href="assets/portraits/adaeze.jpg" fetchpriority="high">
 </head>
 <body>
 <header class="topbar">
@@ -14,22 +15,50 @@
 </header>
 
 <main id="homeView">
-  <section class="hero">
-    <h1>Your AI boyfriend<br>&amp; girlfriend</h1>
-    <p>Pick who you want, choose their particular type, then start chatting. Their type shapes how they talk to you — and how they sound.</p>
-    <div class="heroCast" id="heroCast" aria-label="Starter cast portraits"></div>
+  <section class="discover" aria-labelledby="discoverTitle">
+    <div class="discoverHead">
+      <h1 id="discoverTitle">Meet your AI sweetheart</h1>
+      <p>Swipe through, tap ♥ to chat, ☎ to call. Their type shapes how they talk — and how they sound.</p>
+    </div>
+    <div class="filterRow discoverFilters" id="roleFilters" aria-label="Filter by role"></div>
+    <div class="filterRow discoverFilters" id="typeFilters" aria-label="Filter by type"></div>
+
+    <div class="deckWrap">
+      <article id="discoverCard" class="discoverCard" tabindex="0" aria-label="Discover a companion. Press right arrow to chat, left arrow to pass.">
+        <img id="discoverImg" alt="" decoding="async" fetchpriority="high">
+        <div class="discoverShade" aria-hidden="true"></div>
+        <span class="discoverBadge" id="discoverBadge">😌 calm</span>
+        <span class="deckCount" id="deckCount"></span>
+        <span class="stamp likeStamp" id="likeStamp" hidden>LIKE ♥</span>
+        <span class="stamp passStamp" id="passStamp" hidden>PASS</span>
+        <div class="discoverInfo">
+          <h2><span id="discoverName">…</span><span class="dHearts" id="discoverHearts" role="img" aria-label="Bond hearts"></span></h2>
+          <p class="dMeta" id="discoverMeta"></p>
+          <p class="dVibe" id="discoverVibe"></p>
+          <p class="dSnippet" id="discoverSnippet"></p>
+          <p class="dVoice" id="discoverVoice"></p>
+        </div>
+      </article>
+    </div>
+
+    <div class="deckActions">
+      <span class="deckActionWrap"><button type="button" class="deckBtn passBtn" id="passBtn" aria-label="Pass, show next companion">✕</button><small>Pass</small></span>
+      <span class="deckActionWrap"><button type="button" class="deckBtn likeBtn" id="likeBtn" aria-label="Like and chat with this companion">♥</button><small>Chat</small></span>
+      <span class="deckActionWrap"><button type="button" class="deckBtn callDeckBtn" id="discoverCallBtn" aria-label="Call this companion">☎</button><small>Call</small></span>
+    </div>
+    <p class="hint deckHint">Swipe the card, or use ← → keys when the card is selected.</p>
   </section>
 
-  <section class="panel" aria-labelledby="accountTitle"><h2 id="accountTitle">Your account</h2><p class="hint">Log in (free) so your companions, saved chats, moods and memories are saved to your account and follow you across devices. Guest mode still works and saves in this browser.</p><div class="accountForm"><input id="authEmail" class="field" type="email" placeholder="Email" autocomplete="email"><input id="authPass" class="field" type="password" placeholder="Password" autocomplete="current-password"><button type="button" class="primary" id="loginBtn">Log in</button><button type="button" class="voiceToggle" id="signupBtn">Sign up</button><button type="button" class="voiceToggle" id="logoutBtn" hidden>Log out</button></div><p class="hint" id="authState"></p><p class="hint" id="authStatus" aria-live="polite"></p></section>
-<section class="panel" id="savedPanel" aria-labelledby="savedTitle">
+  <section class="panel" id="savedPanel" aria-labelledby="savedTitle">
     <h2 id="savedTitle"><span class="step">♥</span> Saved conversations <span class="savedCount" id="savedCount">0</span></h2>
-    <p class="hint">Every chat is saved in this browser. Resume where you left off, call them, or delete a chat you no longer want.</p>
+    <p class="hint">Chats you have started, saved in this browser. Resume where you left off, call them, or delete a chat.</p>
     <div class="savedList" id="savedList"></div>
-    <p class="hint" id="savedEmpty" hidden>No saved chats yet — open a companion and say hi, and the conversation will be saved here.</p>
+    <p class="hint" id="savedEmpty" hidden>No saved chats yet — ♥ a companion above and say hi, and it will be saved here.</p>
   </section>
 
   <section class="panel" aria-labelledby="step1">
-    <h2 id="step1"><span class="step">1</span> Girlfriend or boyfriend?</h2>
+    <h2 id="step1"><span class="step">1</span> Create your own</h2>
+    <p class="hint">Girlfriend or boyfriend, their particular type, their look — then meet them.</p>
     <div class="roleRow" role="radiogroup" aria-label="Girlfriend or boyfriend">
       <button type="button" class="roleCard" data-role="girlfriend" role="radio" aria-checked="false">
         <span class="roleEmoji" aria-hidden="true">💕</span>
@@ -40,17 +69,11 @@
         <strong>Boyfriend</strong><small>Charming company</small>
       </button>
     </div>
-  </section>
-
-  <section class="panel" aria-labelledby="step2">
-    <h2 id="step2"><span class="step">2</span> Choose their type</h2>
-    <p class="hint">This is the personality they will chat in — pick the one you want.</p>
+    <h3 class="stepSub" id="step2"><span class="step">2</span> Choose their type</h3>
+    <p class="hint">This is the personality they will chat in.</p>
     <div class="typeGrid" id="typeGrid" role="radiogroup" aria-label="Personality type"></div>
     <p class="error" id="typeError" role="alert" hidden>Pick a type first — it shapes how they chat with you.</p>
-  </section>
-
-  <section class="panel" aria-labelledby="step3">
-    <h2 id="step3"><span class="step">3</span> Name them</h2>
+    <h3 class="stepSub" id="step3"><span class="step">3</span> Name them</h3>
     <label class="fieldLabel" for="nameInput">Name</label>
     <input id="nameInput" class="field" maxlength="30" placeholder="e.g. Temi" autocomplete="off">
     <p class="error" id="nameError" role="alert" hidden>Give your companion a name first.</p>
@@ -65,15 +88,15 @@
     <button type="button" class="primary" id="createBtn">Meet them →</button>
   </section>
 
-  <section class="panel">
-    <h2>Meet the starter cast</h2>
-    <p class="hint">Filter by role and type, then tap one to start chatting.</p>
-    <div class="filterRow" id="roleFilters"></div>
-    <div class="filterRow" id="typeFilters"></div>
+  <section class="panel castPanel">
+    <h2>Everyone</h2>
+    <p class="hint">All your companions — tap a card to chat. Use the filters up top to narrow the deck.</p>
     <div class="castGrid" id="castGrid"></div>
   </section>
 
-  <footer class="foot">Sweethearts are AI companions, not real people. Chats and calls are saved in your browser, and to your account when you log in and can be reopened any time. Calls use your browser voice input where supported, with typing as a fallback. 18+ only. Voices use your browser's built-in voices, matched to each companion's type — a cloned real voice would need a paid voice key. Be kind, but most of all — enjoy the conversation.</footer>
+  <section class="panel" aria-labelledby="accountTitle"><h2 id="accountTitle">Your account</h2><p class="hint">Log in (free) so your companions, saved chats, moods and memories follow you across devices. Guest mode still works and saves in this browser.</p><div class="accountForm"><input id="authEmail" class="field" type="email" placeholder="Email" autocomplete="email"><input id="authPass" class="field" type="password" placeholder="Password" autocomplete="current-password"><button type="button" class="primary authPrimary" id="loginBtn">Log in</button><button type="button" class="voiceToggle" id="signupBtn">Sign up</button><button type="button" class="voiceToggle" id="logoutBtn" hidden>Log out</button></div><p class="hint" id="authState"></p><p class="hint" id="authStatus" aria-live="polite"></p></section>
+
+  <footer class="foot">Sweethearts are AI companions, not real people. Chats and calls are saved in your browser, and to your account when you log in. Calls use your browser voice input where supported, with typing as a fallback. 18+ only. Voices are warm and shaped to each companion's type — a server voice when available, with your browser's built-in voice as fallback; not a cloned real person. Be kind, and enjoy the conversation.</footer>
 </main>
 
 <main id="chatView" hidden>
@@ -84,7 +107,7 @@
       <strong id="chatName"></strong>
       <span id="chatMeta"></span>
     </div>
-    <button type="button" class="callBtn" id="chatCallBtn">☎ Call</button>
+    <button type="button" class="callBtn" id="chatCallBtn" aria-label="Call companion">☎ Call</button>
     <span class="hearts" id="chatHearts" role="img" aria-label="Bond"></span>
   </header>
   <div class="voiceBar">
@@ -92,8 +115,7 @@
     <button type="button" class="voiceToggle" id="voiceStop" hidden>■ Stop voice</button>
     <span class="voiceDesc" id="voiceDesc"></span>
   </div>
-  <details class="neuralPanel"><summary>Real neural voice (optional, your own Gemini key)</summary><p class="hint">Paste your own Gemini API key for a much more realistic emotional voice on calls. It is stored only in this browser and sent only to Google. Leave blank to use the built-in browser voice.</p><input id="geminiKeyInput" class="field" type="password" placeholder="Gemini API key (optional)" autocomplete="off"><button type="button" class="voiceToggle" id="geminiSaveBtn">Save voice key</button><button type="button" class="voiceToggle" id="geminiClearBtn">Remove</button><span class="hint" id="geminiStatus"></span></details>
-<div class="memoryStrip" id="memoryStrip" hidden><span class="memLabel">Remembers</span><span id="memoryText"></span></div>
+  <div class="memoryStrip" id="memoryStrip" hidden><span class="memLabel">Remembers</span><span id="memoryText"></span></div>
   <div class="messages" id="messages" aria-live="polite"></div>
   <div class="quickRow" id="quickRow">
     <button type="button" class="quick">Say hi</button>
@@ -140,6 +162,6 @@
   </form>
 </main>
 
-<script src="app.js"></script>
+<script src="app.js" defer></script>
 </body>
 </html>

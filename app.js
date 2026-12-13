@@ -103,11 +103,8 @@ function pickVoice(c){
   return pool.find(v=>/en[-_](NG|GB|US)/i.test(v.lang||''))||pool[0];
  }catch(e){return null}
 }
-let speakToken=0,speakTimer=null,neuralAudio=null;
+let speakToken=0,speakTimer=null,neuralAudio=null,serverAbort=null;const audioCache=new Map();
 function clampN(v,lo,hi){return Math.max(lo,Math.min(hi,v))}
-function geminiKey(){try{return (localStorage.getItem('sweethearts-gemini-key')||'').trim()}catch(e){return ''}}
-const GEMINI_VOICE_BY={girlfriend:{'warm-playful':'Autonoe','calm-thoughtful':'Vindemiatrix','sweet-shy':'Leda','funny-bold':'Aoede','steady-protective':'Despina','romantic-poet':'Callirrhoe','cheeky-flirty':'Zephyr','quiet-listener':'Achernar'},boyfriend:{'warm-playful':'Puck','calm-thoughtful':'Gacrux','sweet-shy':'Achird','funny-bold':'Fenrir','steady-protective':'Orus','romantic-poet':'Algieba','cheeky-flirty':'Zubenelgenubi','quiet-listener':'Iapetus'}};
-function geminiVoiceFor(c){const by=GEMINI_VOICE_BY[c&&c.role]||GEMINI_VOICE_BY.girlfriend;return by[c&&c.type]||(c&&c.role==='boyfriend'?'Puck':'Autonoe')}
 function speechEmotion(c,text){
  const low=String(text||'').toLowerCase();
  const e=(typeof ensureEmo==='function')?ensureEmo(c):null;
@@ -165,52 +162,36 @@ function browserSpeak(text,c,key,onDone){
  next();
  return true;
 }
-function pcmToWavBlob(b64,sampleRate){
- const bin=atob(b64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
- const buf=new ArrayBuffer(44+bytes.length);const dv=new DataView(buf);
- const ws=(o,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(o+i,s.charCodeAt(i))};
- const rate=sampleRate||24000;
- ws(0,'RIFF');dv.setUint32(4,36+bytes.length,true);ws(8,'WAVE');ws(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,rate,true);dv.setUint32(28,rate*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);ws(36,'data');dv.setUint32(40,bytes.length,true);
- new Uint8Array(buf,44).set(bytes);
- return new Blob([buf],{type:'audio/wav'});
-}
-async function geminiSpeak(text,c,key,onDone){
- const token=speakToken;const myKey=key;
- const apiKey=geminiKey();if(!apiKey)return false;
+
+function abortServerVoice(){ if(serverAbort){try{serverAbort.abort()}catch(e){} serverAbort=null;} if(neuralAudio){try{neuralAudio.pause()}catch(e){} neuralAudio=null;} }
+function cacheAudioURL(key,url){ audioCache.set(key,url); while(audioCache.size>24){const k=audioCache.keys().next().value; const u=audioCache.get(k); audioCache.delete(k); try{URL.revokeObjectURL(u)}catch(e){}} }
+async function serverSpeak(text,c,key,onDone){
+ const token=speakToken, myKey=key;
  const emotion=speechEmotion(c,text);
- const spoken=spokenText(text,c,emotion);
- const voiceName=geminiVoiceFor(c);
- const styleByEmotion={
-  comfort:'Speak slowly, softly and with genuine comfort and sympathy, gentle pauses, like comforting someone who is sad.',
-  laugh:'Speak with a natural warm laugh and open amusement, smiling in the voice, not robotic.',
-  excited:'Speak bright, excited and proud, with lifted energy and a happy smile.',
-  affection:'Speak affectionate, breathless and love-struck, warm and devoted, as if this person is your favourite.',
-  warm:'Speak warmly, naturally and expressively, like a real person on a phone call.'
+ const spoken=spokenText(text,c,emotion).slice(0,600);
+ if(!spoken) return browserSpeak(text,c,myKey,onDone);
+ let moodNow='calm'; try{moodNow=ensureEmo(c).mood}catch(e){}
+ const cacheKey=c.role+'|'+c.type+'|'+emotion+'|'+hashStr(spoken);
+ const playUrl=(url)=>{
+   const audio=new Audio(url); neuralAudio=audio;
+   audio.onended=()=>{if(token===speakToken&&speakingKey===myKey){speakingKey=null;updateVoiceUI();if(current&&current.id===c.id)renderThread(c,true);if(typeof updateCallUI==='function')updateCallUI();if(typeof onDone==='function'){try{onDone()}catch(e){}}}};
+   audio.onerror=()=>{if(token===speakToken)browserSpeak(text,c,myKey,onDone)};
+   const pr=audio.play(); if(pr&&pr.catch) pr.catch(()=>{if(token===speakToken)browserSpeak(text,c,myKey,onDone)});
+   return true;
  };
- const style=styleByEmotion[emotion]||styleByEmotion.warm;
- let moodNow='calm';try{const e=ensureEmo(c);moodNow=e.mood}catch(err){}
- const prompt=style+' You are '+c.name+', a '+(c.role==='girlfriend'?'girlfriend':'boyfriend')+' companion. Type: '+typeByKey(c.type).label+'. Current feeling: '+moodNow+'. Say only this line: '+spoken;
+ if(audioCache.has(cacheKey)) return playUrl(audioCache.get(cacheKey));
  try{
-  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName}}}}})});
-  if(token!==speakToken)return true;
-  if(!res.ok)throw new Error('gemini '+res.status);
-  const data=await res.json();
-  const parts=data&&data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts;
-  const part=parts&&parts.find(p=>p.inlineData&&p.inlineData.data);
-  if(!part)throw new Error('no audio');
-  const mime=part.inlineData.mimeType||'';
-  let blob;
-  if(mime.indexOf('audio/L16')>=0||mime.indexOf('pcm')>=0){blob=pcmToWavBlob(part.inlineData.data,24000)}
-  else if(mime.indexOf('wav')>=0){blob=pcmToWavBlob(part.inlineData.data,24000)}
-  else{const bin=atob(part.inlineData.data);const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);blob=new Blob([arr],{type:mime||'audio/wav'})}
-  const url=URL.createObjectURL(blob);
-  const audio=new Audio(url);neuralAudio=audio;
-  audio.onended=()=>{URL.revokeObjectURL(url);if(token===speakToken&&speakingKey===myKey){speakingKey=null;updateVoiceUI();if(current&&current.id===c.id)renderThread(c,true);if(typeof updateCallUI==='function')updateCallUI();if(typeof onDone==='function'){try{onDone()}catch(e){}}}};
-  audio.onerror=()=>{URL.revokeObjectURL(url);if(token===speakToken)browserSpeak(text,c,myKey,onDone)};
-  await audio.play();
-  return true;
- }catch(err){
-  if(token!==speakToken)return true;
+  serverAbort=new AbortController();
+  const res=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},signal:serverAbort.signal,body:JSON.stringify({text:spoken,role:c.role,type:c.type,emotion:emotion,mood:moodNow})});
+  if(token!==speakToken) return true;
+  if(!res||!res.ok) throw new Error('tts '+(res&&res.status));
+  const blob=await res.blob();
+  if(token!==speakToken) return true;
+  if(!blob||blob.size<100||!/audio/i.test(blob.type||'')) throw new Error('tts not audio');
+  const url=URL.createObjectURL(blob); cacheAudioURL(cacheKey,url);
+  return playUrl(url);
+ }catch(e){
+  if(token!==speakToken) return true;
   return browserSpeak(text,c,myKey,onDone);
  }
 }
@@ -219,15 +200,13 @@ function speakText(text,c,key,onDone){
  speakToken++;
  try{if(window.speechSynthesis)window.speechSynthesis.cancel()}catch(e){}
  if(speakTimer){clearTimeout(speakTimer);speakTimer=null}
- if(neuralAudio){try{neuralAudio.pause()}catch(e){}neuralAudio=null}
+ abortServerVoice();
  const myKey=key||('say-'+Date.now()+'-'+Math.random().toString(36).slice(2,7));
  speakingKey=myKey;
  const token=speakToken;
- if(geminiKey()){
-  geminiSpeak(text,c,myKey,onDone).catch(()=>{if(token===speakToken)browserSpeak(text,c,myKey,onDone)});
-  updateVoiceUI();
-  return true;
- }
+ serverSpeak(text,c,myKey,onDone).catch(()=>{if(token===speakToken)browserSpeak(text,c,myKey,onDone)});
+ updateVoiceUI();
+ return true;
  const started=browserSpeak(text,c,myKey,onDone);
  if(!started){speakingKey=null;updateVoiceUI();return false}
  updateVoiceUI();
@@ -237,7 +216,7 @@ function stopVoice(){
  speakToken++;
  if(speakTimer){clearTimeout(speakTimer);speakTimer=null}
  try{if(window.speechSynthesis)window.speechSynthesis.cancel()}catch(e){}
- if(neuralAudio){try{neuralAudio.pause()}catch(e){}neuralAudio=null}
+ abortServerVoice();
  speakingKey=null;updateVoiceUI();
 }
 function updateVoiceUI(){
@@ -252,7 +231,7 @@ function updateVoiceUI(){
  });
  if(typeof updateCallUI==='function')updateCallUI();
 }
-if('speechSynthesis' in window){ try{window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged=()=>{};}catch(e){} }
+if('speechSynthesis' in window){ try{window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged=()=>{try{window.speechSynthesis.getVoices()}catch(e){}};try{window.speechSynthesis.getVoices()}catch(e){}}catch(e){} }
 
 const STARTERS = [
  {id:'ada',name:'Adaeze',role:'girlfriend',type:'warm-playful',portrait:'assets/portraits/adaeze.jpg',greet:'Hey sunshine, you made it. I was just thinking about you — how\'s your day going?'},
@@ -265,7 +244,7 @@ const STARTERS = [
 
 const $=s=>document.querySelector(s);
 let role=null, chosenType=null, roleFilter='all', typeFilter='all', current=null;
-const saved = JSON.parse(localStorage.getItem('sweethearts-v2')||'{}');
+let saved={}; try{saved=JSON.parse(localStorage.getItem('sweethearts-v2')||'{}')||{}}catch(e){saved={}}
 let companions=[...STARTERS,...(saved.companions||[])];
 let threads=saved.threads||{};
 const savedNotes=saved.notes||{};
@@ -394,8 +373,8 @@ function renderFilters(){
  const roles=[['all','Everyone'],['girlfriend','Girlfriends'],['boyfriend','Boyfriends']];
  $('#roleFilters').innerHTML=roles.map(([v,l])=>`<button type="button" class="chip" role="tab" aria-selected="${roleFilter===v}" data-rolef="${v}">${l}</button>`).join('');
  $('#typeFilters').innerHTML=`<button type="button" class="chip" role="tab" aria-selected="${typeFilter==='all'}" data-typef="all">All types</button>`+TYPES.map(t=>`<button type="button" class="chip" role="tab" aria-selected="${typeFilter===t.key}" data-typef="${t.key}">${t.label}</button>`).join('');
- document.querySelectorAll('[data-rolef]').forEach(b=>b.addEventListener('click',()=>{roleFilter=b.dataset.rolef;renderFilters();renderCast();}));
- document.querySelectorAll('[data-typef]').forEach(b=>b.addEventListener('click',()=>{typeFilter=b.dataset.typef;renderFilters();renderCast();}));
+ document.querySelectorAll('[data-rolef]').forEach(b=>b.addEventListener('click',()=>{roleFilter=b.dataset.rolef;deckIndex=0;renderFilters();renderCast();}));
+ document.querySelectorAll('[data-typef]').forEach(b=>b.addEventListener('click',()=>{typeFilter=b.dataset.typef;deckIndex=0;renderFilters();renderCast();}));
 }
 function renderHeroCast(){
  const el=$('#heroCast'); if(!el) return;
@@ -411,13 +390,54 @@ function renderCast(){
   const msgs=threads[c.id]||[];const last=msgs[msgs.length-1];
   const src=portraitFor(c);
   return `<button type="button" class="card" data-open="${c.id}" aria-label="Chat with ${esc(c.name)}, ${c.role}, ${typeByKey(c.type).label}">
-   ${src?`<img decoding="async" class="cardPhoto" src="${src}" alt="${esc(c.name)} portrait" loading="lazy">`:`<span class="cardFace ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>`}
+   ${src?`<img decoding="async" class="cardPhoto" src="${src}" alt="${esc(c.name)} portrait" loading="lazy" onerror="this.style.opacity='0'">`:`<span class="cardFace ${c.role==='girlfriend'?'girl':'boy'}">${initial(c)}</span>`}
    <span class="cardBody"><strong>${esc(c.name)} ${heartsFor(c)}</strong>
    <span>${c.role==='girlfriend'?'Girlfriend':'Boyfriend'} · ${typeByKey(c.type).label}</span>
    <span>${esc(c.vibe)}</span><span>🔊 ${esc(voiceProfile(c).label)} voice</span><span class="moodBadge">${faceFor(c)} ${esc(ensureEmo(c).mood||'calm')}</span>${last?`<em>${esc(last.text)}</em>`:''}</span></button>`}).join('')
   :'<p class="hint">No companions of that type yet — create your own above.</p>';
  document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openChat(b.dataset.open)));
+ renderDiscover();
 }
+
+let deckIndex=0, deckDrag=null;
+function deckList(){return companions.filter(c=>(roleFilter==='all'||c.role===roleFilter)&&(typeFilter==='all'||c.type===typeFilter))}
+function currentDeckCompanion(){const l=deckList(); if(!l.length)return null; deckIndex=((deckIndex%l.length)+l.length)%l.length; return l[deckIndex];}
+function renderDiscover(){
+ const card=$('#discoverCard'); if(!card) return;
+ const c=currentDeckCompanion(); const img=$('#discoverImg');
+ const likeS=$('#likeStamp'), passS=$('#passStamp');
+ if(likeS)likeS.hidden=true; if(passS)passS.hidden=true;
+ card.style.transform='';
+ const dis=!c;
+ ['#passBtn','#likeBtn','#discoverCallBtn'].forEach(sel=>{const b=$(sel); if(b)b.disabled=dis;});
+ const count=$('#deckCount');
+ if(!c){
+   if(img){img.removeAttribute('src'); img.alt='';}
+   const n1=$('#discoverName'); if(n1)n1.textContent='No one here yet';
+   const h=$('#discoverHearts'); if(h)h.textContent='';
+   const m=$('#discoverMeta'); if(m)m.textContent='Try a different filter above.';
+   const v=$('#discoverVibe'); if(v)v.textContent='';
+   const sn=$('#discoverSnippet'); if(sn)sn.textContent='Create your own companion below to meet someone new.';
+   const vc=$('#discoverVoice'); if(vc)vc.textContent='';
+   const bd=$('#discoverBadge'); if(bd)bd.textContent='♥';
+   if(count)count.textContent='0 / 0';
+   return;
+ }
+ const src=portraitFor(c);
+ if(img&&src){ if(!img.src.endsWith(src)) img.src=src; img.alt=c.name+' portrait'; }
+ const n2=$('#discoverName'); if(n2)n2.textContent=c.name;
+ const h2=$('#discoverHearts'); if(h2){h2.textContent=heartsFor(c); h2.setAttribute('aria-label','Bond '+heartsFor(c));}
+ const m2=$('#discoverMeta'); if(m2)m2.textContent=(c.role==='girlfriend'?'Girlfriend':'Boyfriend')+' · '+typeByKey(c.type).label;
+ const v2=$('#discoverVibe'); if(v2)v2.textContent=c.vibe||'';
+ const msgs=threads[c.id]||[]; const last=msgs[msgs.length-1];
+ const sn2=$('#discoverSnippet'); if(sn2)sn2.textContent=last?((last.from==='me'?'You: ':'')+last.text):'';
+ const vc2=$('#discoverVoice'); if(vc2)vc2.textContent='🔊 '+voiceProfile(c).label+' voice';
+ const bd2=$('#discoverBadge'); if(bd2){try{const ee=ensureEmo(c); bd2.textContent=faceFor(c)+' '+ee.mood;}catch(e){bd2.textContent='😌 calm';}}
+ if(count)count.textContent=(deckIndex+1)+' / '+deckList().length;
+}
+function deckPass(){const l=deckList(); if(!l.length)return; deckIndex=(deckIndex+1)%l.length; renderDiscover();}
+function deckLike(){const c=currentDeckCompanion(); if(c)openChat(c.id);}
+function deckCall(){const c=currentDeckCompanion(); if(c)openCall(c.id);}
 function cleanDetail(s){return String(s||'').replace(/\s+/g,' ').trim().replace(/[.!?]+$/,'').trim().slice(0,80)}
 function cap(s){s=String(s||'');return s? s.charAt(0).toUpperCase()+s.slice(1):s}
 function lastTheirText(c){const msgs=threads[c.id]||[];for(let i=msgs.length-1;i>=0;i--){if(msgs[i].from==='them')return msgs[i].text}return ''}
@@ -625,16 +645,16 @@ function openChat(id){
  const cv=$('#callView');if(cv)cv.hidden=true;
  $('#homeView').hidden=true;$('#chatView').hidden=false;
  $('#chatName').textContent=current.name;
- $('#chatMeta').textContent=`AI ${current.role} · ${typeByKey(current.type).label} · ${current.vibe}`;
+ $('#chatMeta').textContent=`AI ${current.role} · ${typeByKey(current.type).label}`;
  stopVoice();
  const av=$('#chatAvatar');av.className='avatarWrap '+(current.role==='girlfriend'?'girl':'boy');av.innerHTML=avatarHTML(current);
- renderThread(current);updateVoiceUI();$('#composerInput').focus();
+ renderThread(current);updateVoiceUI();try{if(window.matchMedia&&window.matchMedia('(pointer:fine)').matches)$('#composerInput').focus()}catch(e){}
 }
 var confirmDeleteSavedId=null;
 var callCompanion=null, callActive=false, callBusy=false, callMicOn=true, callVoiceOn=true, callWantListen=false;
 var recognition=null, recognizing=false, callInterim='', callFinalText='', callSuppressFinal=false, callRestartTimer=null;
 function savedConversations(){
- return companions.map(c=>{const msgs=threads[c.id]||[];if(!msgs.length)return null;return {c:c,msgs:msgs,last:msgs[msgs.length-1]}}).filter(Boolean).sort((a,b)=>((b.last.at||0)-(a.last.at||0)));
+ return companions.map(c=>{const msgs=threads[c.id]||[];if(!msgs.length||!msgs.some(m=>m.from==='me'))return null;return {c:c,msgs:msgs,last:msgs[msgs.length-1]}}).filter(Boolean).sort((a,b)=>((b.last.at||0)-(a.last.at||0)));
 }
 function fmtSaved(at){try{if(!at)return '';return new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
 function renderSaved(){
@@ -667,7 +687,7 @@ function renderCall(){
  const c=callCompanion||current;if(!c)return;
  const msgs=threads[c.id]||[];
  const nameEl=$('#callName');if(nameEl)nameEl.textContent=c.name;
- const metaEl=$('#callMeta');if(metaEl)metaEl.textContent=`AI ${c.role} · ${typeByKey(c.type).label} · ${c.vibe}`;
+ const metaEl=$('#callMeta');if(metaEl)metaEl.textContent=`AI ${c.role} · ${typeByKey(c.type).label}`;
  const heartsEl=$('#callHearts');if(heartsEl)heartsEl.textContent=heartsFor(c);
  const moodEl=$('#callMood');if(moodEl){try{const ee=ensureEmo(c);moodEl.textContent=faceFor(c)+' '+ee.mood+' — love '+ee.love+'/5'}catch(e){}}
  const stage=$('#callPortrait');
@@ -683,7 +703,7 @@ function renderCall(){
  const stEl=$('#callStatus');
  const Ctor=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(stEl)stEl.textContent=callBusy?(c.name+' is thinking…'):speakingKey?(c.name+' is speaking…'):recognizing?'Listening to you…':!callMicOn?'Microphone muted — type below':!Ctor?'Voice input is not supported in this browser — type below':'Tap Talk, or type below';
- const vd=$('#callVoiceDesc');if(vd)vd.textContent=`${c.name} speaks in a ${voiceProfile(c).label} voice (${typeByKey(c.type).label}) — browser voice matched to their type, not a cloned voice.`;
+ const vd=$('#callVoiceDesc');if(vd)vd.textContent=`${c.name} speaks in a ${voiceProfile(c).label} voice (${typeByKey(c.type).label}) — warm voice shaped to their type (server voice when available, browser fallback), not a cloned voice.`;
  const note=$('#callNote');
  if(note)note.textContent=!Ctor?'Voice input is not supported in this browser, so type below — their replies can still be spoken aloud.':callMicOn?'Speak naturally after their reply, or tap Talk. Typed messages work any time.':'Microphone is off — type below, or turn the mic back on.';
  const tr=$('#callTranscript');
@@ -806,7 +826,7 @@ function send(text){
  const bubble=document.createElement('div');bubble.className='row';
  bubble.innerHTML=`<span class="miniAv ${c.role==='girlfriend'?'girl':'boy'}">${avatarHTML(c)}</span><div class="bubble typing">${esc(c.name)} is typing…</div>`;
  $('#messages').appendChild(bubble);$('#messages').scrollTop=$('#messages').scrollHeight;
- setTimeout(()=>{threads[c.id].push({from:'them',text:reply,at:Date.now()});renderThread(c);persist();renderSaved();
+ setTimeout(()=>{threads[c.id].push({from:'them',text:reply,at:Date.now()});persist();renderSaved();renderCast();if(current&&current.id===c.id)renderThread(c);
    if(autoVoice && current && current.id===c.id){const idx=(threads[c.id].length-1); speakText(reply,c,`${c.id}:${idx}`);}
  },700+Math.random()*500);
 }
@@ -826,6 +846,18 @@ $('#createBtn').addEventListener('click',()=>{
  companions.push(c);threads[c.id]=[{from:'them',text:c.greet,at:Date.now()}];persist();
  openChat(c.id);renderCast();renderSaved();
 });
+
+$('#passBtn')?.addEventListener('click',deckPass);
+$('#likeBtn')?.addEventListener('click',deckLike);
+$('#discoverCallBtn')?.addEventListener('click',deckCall);
+(function initDeckGestures(){
+ const card=document.getElementById('discoverCard'); if(!card) return;
+ card.addEventListener('keydown',e=>{ if(e.key==='ArrowRight'){e.preventDefault();deckLike();} else if(e.key==='ArrowLeft'){e.preventDefault();deckPass();} });
+ card.addEventListener('pointerdown',e=>{ if(e.target.closest&&e.target.closest('button'))return; deckDrag={id:e.pointerId,x0:e.clientX,dx:0}; try{card.setPointerCapture(e.pointerId)}catch(err){} card.classList.add('dragging'); });
+ card.addEventListener('pointermove',e=>{ if(!deckDrag||e.pointerId!==deckDrag.id)return; deckDrag.dx=e.clientX-deckDrag.x0; const dx=deckDrag.dx; card.style.transform='translateX('+dx+'px) rotate('+(dx/28)+'deg)'; const lk=document.getElementById('likeStamp'),ps=document.getElementById('passStamp'); if(lk)lk.hidden=!(dx>36); if(ps)ps.hidden=!(dx<-36); });
+ const endDrag=e=>{ if(!deckDrag||(e.pointerId!==undefined&&e.pointerId!==deckDrag.id))return; const dx=deckDrag.dx; deckDrag=null; card.classList.remove('dragging'); card.style.transform=''; const thr=Math.max(72,(card.getBoundingClientRect().width||320)*0.22); if(dx>thr)deckLike(); else if(dx<-thr)deckPass(); else renderDiscover(); };
+ card.addEventListener('pointerup',endDrag); card.addEventListener('pointercancel',endDrag);
+})();
 $('#backBtn').addEventListener('click',()=>{callActive=false;stopVoice();const cv=$('#callView');if(cv)cv.hidden=true;$('#chatView').hidden=true;$('#homeView').hidden=false;renderCast();renderSaved();window.scrollTo({top:0});});
 $('#voiceToggle')?.addEventListener('click',()=>{autoVoice=!autoVoice; updateVoiceUI(); if(!autoVoice) stopVoice();});
 $('#voiceStop')?.addEventListener('click',()=>{stopVoice(); if(current) renderThread(current,true);});
@@ -884,7 +916,7 @@ async function refreshUserState(){if(!authSession||!authSession.access_token)ret
 var authBusy=false;
 async function doAuth(mode){var email=(authEl('authEmail').value||'').trim();var pw=authEl('authPass').value||'';if(!supabaseCfg.url){setAuthStatus('Login is not switched on yet — guest mode still saves in this browser.');return}if(!email||!pw){setAuthStatus('Type your email and a password first.');return}if(authBusy)return;authBusy=true;setAuthStatus(mode==='signup'?'Creating your account…':'Logging you in…');try{if(mode==='signup'){var r=await sbFetch('/auth/v1/signup','POST',{email:email,password:pw});if(saveSessionFrom(r.data,email)){await refreshUserState()}else{setAuthStatus('Account created — check your email to confirm, then tap Log in.')}}else{var r2=await sbFetch('/auth/v1/token?grant_type=password','POST',{email:email,password:pw});if(saveSessionFrom(r2.data,email)){await refreshUserState()}else{throw new Error('Login did not return a session')}}}catch(e){setAuthStatus('Login problem: '+e.message)}finally{authBusy=false;renderAuthUI()}}
 async function doLogout(){try{if(authSession&&authSession.access_token)await sbFetch('/auth/v1/logout','POST',null,authSession.access_token)}catch(e){}authSession=null;saveAuthSession();renderAuthUI();setAuthStatus('Logged out — guest mode. Chats stay saved in this browser.')}
-function initAuth(){loadAuthSession();renderAuthUI();var li=authEl('loginBtn'),su=authEl('signupBtn'),lo=authEl('logoutBtn');if(li)li.addEventListener('click',function(){doAuth('login')});if(su)su.addEventListener('click',function(){doAuth('signup')});if(lo)lo.addEventListener('click',function(){doLogout()});var gi=authEl('geminiKeyInput'),gs=authEl('geminiSaveBtn'),gc=authEl('geminiClearBtn'),gst=authEl('geminiStatus');try{if(gi)gi.value=geminiKey()}catch(e){}if(gs)gs.addEventListener('click',function(){try{localStorage.setItem('sweethearts-gemini-key',(gi.value||'').trim())}catch(e){}if(gst)gst.textContent=(gi.value||'').trim()?'Neural voice key saved in this browser.':'No key saved — using browser voice.'});if(gc)gc.addEventListener('click',function(){try{localStorage.removeItem('sweethearts-gemini-key')}catch(e){}if(gi)gi.value='';if(gst)gst.textContent='Neural voice key removed — using browser voice.'});fetch('/api/config').then(function(r){return r.json()}).then(function(cfg){if(cfg&&cfg.url&&cfg.anonKey){supabaseCfg={url:String(cfg.url).replace(/\/$/,''),anonKey:cfg.anonKey};if(authSession&&authSession.access_token){refreshUserState()}else{setAuthStatus('Guest mode — log in to save your companions and chats to your account.');renderAuthUI()}}else{setAuthStatus('Guest mode — login will switch on once Supabase keys are added on the host. Chats save in this browser meanwhile.')}}).catch(function(){setAuthStatus('Guest mode — chats save in this browser.')})}
+function initAuth(){loadAuthSession();renderAuthUI();var li=authEl('loginBtn'),su=authEl('signupBtn'),lo=authEl('logoutBtn');if(li)li.addEventListener('click',function(){doAuth('login')});if(su)su.addEventListener('click',function(){doAuth('signup')});if(lo)lo.addEventListener('click',function(){doLogout()});try{localStorage.removeItem('sweethearts-gemini-key')}catch(e){}fetch('/api/config').then(function(r){return r.json()}).then(function(cfg){if(cfg&&cfg.url&&cfg.anonKey){supabaseCfg={url:String(cfg.url).replace(/\/$/,''),anonKey:cfg.anonKey};if(authSession&&authSession.access_token){refreshUserState()}else{setAuthStatus('Guest mode — log in to save your companions and chats to your account.');renderAuthUI()}}else{setAuthStatus('Guest mode — login will switch on once Supabase keys are added on the host. Chats save in this browser meanwhile.')}}).catch(function(){setAuthStatus('Guest mode — chats save in this browser.')})}
 
 initAuth();
-renderTypes();renderFilters();renderHeroCast();renderCast();summary();persist();renderSaved();
+renderTypes();renderFilters();renderHeroCast();renderCast();renderDiscover();summary();persist();renderSaved();

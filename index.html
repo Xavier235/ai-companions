@@ -20,6 +20,13 @@
     <div class="heroCast" id="heroCast" aria-label="Starter cast portraits"></div>
   </section>
 
+  <section class="panel" id="savedPanel" aria-labelledby="savedTitle">
+    <h2 id="savedTitle"><span class="step">♥</span> Saved conversations <span class="savedCount" id="savedCount">0</span></h2>
+    <p class="hint">Every chat is saved in this browser. Resume where you left off, call them, or delete a chat you no longer want.</p>
+    <div class="savedList" id="savedList"></div>
+    <p class="hint" id="savedEmpty" hidden>No saved chats yet — open a companion and say hi, and the conversation will be saved here.</p>
+  </section>
+
   <section class="panel" aria-labelledby="step1">
     <h2 id="step1"><span class="step">1</span> Girlfriend or boyfriend?</h2>
     <div class="roleRow" role="radiogroup" aria-label="Girlfriend or boyfriend">
@@ -65,7 +72,7 @@
     <div class="castGrid" id="castGrid"></div>
   </section>
 
-  <footer class="foot">Sweethearts are AI companions, not real people. Chats stay in your browser (localStorage). 18+ only. Voices use your browser's built-in voices, matched to each companion's type — a cloned real voice would need a paid voice key. Be kind, but most of all — enjoy the conversation.</footer>
+  <footer class="foot">Sweethearts are AI companions, not real people. Chats and calls are saved in your browser (localStorage) and can be reopened any time. Calls use your browser voice input where supported, with typing as a fallback. 18+ only. Voices use your browser's built-in voices, matched to each companion's type — a cloned real voice would need a paid voice key. Be kind, but most of all — enjoy the conversation.</footer>
 </main>
 
 <main id="chatView" hidden>
@@ -76,6 +83,7 @@
       <strong id="chatName"></strong>
       <span id="chatMeta"></span>
     </div>
+    <button type="button" class="callBtn" id="chatCallBtn">☎ Call</button>
     <span class="hearts" id="chatHearts" role="img" aria-label="Bond"></span>
   </header>
   <div class="voiceBar">
@@ -101,6 +109,32 @@
   <form class="composer" id="composer">
     <input id="composerInput" placeholder="Message them…" aria-label="Message your companion" autocomplete="off">
     <button type="submit" class="sendBtn" aria-label="Send">➤</button>
+  </form>
+</main>
+
+<main id="callView" hidden>
+  <header class="callHead">
+    <button type="button" class="backBtn" id="callBackBtn" aria-label="End call and go back">←</button>
+    <div class="chatTitle"><strong id="callName"></strong><span id="callMeta"></span></div>
+    <span class="hearts" id="callHearts" role="img" aria-label="Bond"></span>
+  </header>
+  <section class="callStage" aria-label="Call">
+    <div class="callPortrait" id="callPortrait" aria-hidden="true"></div>
+    <span class="callStatus" id="callStatus" role="status">Calling…</span>
+    <div class="callCaption" id="callCaption" aria-live="polite"></div>
+    <span class="voiceDesc" id="callVoiceDesc"></span>
+    <p class="callNote" id="callNote"></p>
+    <div class="callTranscript" id="callTranscript" aria-label="Recent call conversation"></div>
+  </section>
+  <div class="callControls">
+    <button type="button" class="callMainBtn" id="callTalkBtn">🎙 Talk</button>
+    <button type="button" class="callToggle" id="callMicBtn" aria-pressed="true">Mic on</button>
+    <button type="button" class="callToggle" id="callVoiceBtn" aria-pressed="true">Voice on</button>
+    <button type="button" class="callEnd" id="callEndBtn">End call</button>
+  </div>
+  <form class="callTyped" id="callForm">
+    <input id="callInput" placeholder="Type if voice is not available…" aria-label="Type a message for the call" autocomplete="off">
+    <button type="submit" class="sendBtn" aria-label="Send in call">➤</button>
   </form>
 </main>
 

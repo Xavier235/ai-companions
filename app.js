@@ -107,19 +107,21 @@ function stopVoice(){
  try{if(window.speechSynthesis) window.speechSynthesis.cancel();}catch(e){}
  speakingKey=null; updateVoiceUI();
 }
-function speakText(text,c,key){
+function speakText(text,c,key,onDone){
  if(!('speechSynthesis' in window)||!window.SpeechSynthesisUtterance) return false;
  try{
   window.speechSynthesis.cancel();
   const prof=voiceProfile(c);
   speakingKey=key||('say-'+Date.now());
   const myKey=speakingKey;
+  let finished=false;
+  const finish=()=>{if(finished)return;finished=true;if(speakingKey===myKey)speakingKey=null;updateVoiceUI();if(current)renderThread(current,true);if(typeof updateCallUI==='function')updateCallUI();if(typeof onDone==='function'){try{onDone()}catch(e){}}};
   const attempt=(assignedVoice,retried)=>{
    const u=new SpeechSynthesisUtterance(String(text||'').trim());
    if(assignedVoice){u.voice=assignedVoice;u.lang=assignedVoice.lang;}
    u.pitch=prof.pitch; u.rate=prof.rate; u.volume=1;
-   u.onend=()=>{speakingKey=null;updateVoiceUI(); if(current) renderThread(current,true);};
-   u.onerror=(e)=>{ const err=(e&&e.error)||''; if(!retried&&err==='synthesis-failed'&&speakingKey===myKey){ attempt(null,true); updateVoiceUI(); return; } if(speakingKey===myKey){speakingKey=null;} updateVoiceUI(); if(current) renderThread(current,true); };
+   u.onend=()=>{finish()};
+   u.onerror=(e)=>{ const err=(e&&e.error)||''; if(!retried&&err==='synthesis-failed'&&speakingKey===myKey){ attempt(null,true); updateVoiceUI(); return; } finish(); };
    window.speechSynthesis.speak(u);
   };
   attempt(pickVoice(c),false);
@@ -137,6 +139,7 @@ function updateVoiceUI(){
    b.classList.toggle('speaking',on);
    b.textContent=on?'■ Stop':'🔊 Listen';
  });
+ if(typeof updateCallUI==='function')updateCallUI();
 }
 if('speechSynthesis' in window){ try{window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged=()=>{};}catch(e){} }
 
@@ -154,8 +157,10 @@ let role=null, chosenType=null, roleFilter='all', typeFilter='all', current=null
 const saved = JSON.parse(localStorage.getItem('sweethearts-v2')||'{}');
 let companions=[...STARTERS,...(saved.companions||[])];
 let threads=saved.threads||{};
+const savedNotes=saved.notes||{};
+companions.forEach(c=>{if(savedNotes[c.id]&&savedNotes[c.id].length)c.notes=savedNotes[c.id];});
 STARTERS.forEach(s=>{ if(!threads[s.id]) threads[s.id]=[{from:'them',text:s.greet,at:Date.now()}] });
-function persist(){ try{localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads}))}catch(e){} }
+function persist(){ try{const notes={};companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes});localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads,notes}))}catch(e){} }
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function hearts(n){const f=Math.min(5,1+Math.floor(Math.max(0,n-1)/6));return '♥'.repeat(f)+'♡'.repeat(5-f)}
 function initial(c){return (c.name||'?').trim().charAt(0).toUpperCase()||'?'}
@@ -210,14 +215,157 @@ function renderCast(){
   :'<p class="hint">No companions of that type yet — create your own above.</p>';
  document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openChat(b.dataset.open)));
 }
+function cleanDetail(s){return String(s||'').replace(/\s+/g,' ').trim().replace(/[.!?]+$/,'').trim().slice(0,80)}
+function cap(s){s=String(s||'');return s? s.charAt(0).toUpperCase()+s.slice(1):s}
+function lastTheirText(c){const msgs=threads[c.id]||[];for(let i=msgs.length-1;i>=0;i--){if(msgs[i].from==='them')return msgs[i].text}return ''}
+function pickVariant(arr,c,seedText){const list=(arr||[]).filter(Boolean);if(!list.length)return '';const last=lastTheirText(c);const seed=String(seedText||'')+c.id+String((threads[c.id]||[]).length);const start=Math.abs(hashStr(seed))%list.length;for(let i=0;i<list.length;i++){const cand=list[(start+i)%list.length];if(cand!==last)return cand}return list[start]}
+function extractFacts(c,text){
+ const raw=String(text||'');const found=[];let m;const add=n=>{const x=cleanDetail(n);if(x&&x.length>=4)found.push(x)};
+ if(m=raw.match(/my name is ([A-Za-z][A-Za-z'-]{1,24})/i))add('Your name is '+cleanDetail(m[1]));
+ if(m=raw.match(/\bI(?:\'m| am) (\d{1,3}) years old\b/i))add('You are '+m[1]+' years old');
+ if(m=raw.match(/\bI live in ([A-Za-z][A-Za-z\' -]{1,30})/i))add('You live in '+cleanDetail(m[1]));
+ if(m=raw.match(/\bI(?:\'m| am) from ([A-Za-z][A-Za-z\' -]{1,30})/i))add('You are from '+cleanDetail(m[1]));
+ if(m=raw.match(/\bmy (?:favourite|favorite) ([a-z ]{2,24}?) is ([^.!?\n]{2,40})/i))add('Your favourite '+cleanDetail(m[1])+' is '+cleanDetail(m[2]));
+ if(m=raw.match(/\bI (?:love|like|really like|enjoy) ([^.!?\n]{2,50})/i))add('You love '+cleanDetail(m[1]));
+ if(m=raw.match(/\bI (?:hate|dislike) ([^.!?\n]{2,50})/i))add('You don\'t like '+cleanDetail(m[1]));
+ if(m=raw.match(/\bI work as (?:a |an )?([^.!?\n]{2,40})/i))add('You work as '+cleanDetail(m[1]));
+ if(m=raw.match(/\bremember(?: that)?\s+([^.!?\n]{3,80})/i))add(cleanDetail(m[1]).replace(/^that\s+/i,''));
+ {const mm=raw.match(/\bmy ([a-z ]{2,20}?) (?:is|was) ([^.!?\n]{2,40})/i);if(mm&&!/name|age/.test(mm[1].toLowerCase()))add('Your '+cleanDetail(mm[1])+' is '+cleanDetail(mm[2]));}
+ c.notes=c.notes||[];let changed=false;
+ found.forEach(n=>{if(!c.notes.some(x=>x.toLowerCase()===n.toLowerCase())){c.notes.push(n);changed=true}});
+ c.notes=c.notes.slice(-20);return changed;
+}
+const TOPICS=[
+ {key:'exam',words:/exam|test|study|school|class|assignment|lecture|jamb|waec|neco|university|homework|revision/i,label:'your studies',q:'How is that actually going — mind clear, or brain fried?'},
+ {key:'work',words:/work|job|boss|office|client|interview|business|project|deadline/i,label:'work',q:'Did it ease up at all, or is it still pressing you?'},
+ {key:'football',words:/football|soccer|match|goal|team|premier league|champions league/i,label:'the football',q:'Be honest — did your team stress you or save your day?'},
+ {key:'music',words:/music|song|album|playlist|sing|guitar|piano|beat/i,label:'the music',q:'What have you had on repeat lately?'},
+ {key:'movie',words:/movie|film|anime|series|show|episode|netflix/i,label:'that watch',q:'Would you rewatch it, or was it a one-time thing?'},
+ {key:'food',words:/eat|food|hungry|rice|jollof|breakfast|lunch|dinner|cook/i,label:'food',q:'What are you craving right now, honestly?'},
+ {key:'family',words:/mum|mom|mother|dad|father|brother|sister|family|friend/i,label:'your people',q:'How are they doing — settled, or still a lot?'},
+ {key:'sleep',words:/sleep|sleepy|insomnia|woke|dream/i,label:'sleep',q:'Did you actually sleep, or just lie there thinking?'},
+ {key:'money',words:/money|broke|paid|salary|rent|bill|price|expensive/i,label:'the money side',q:'Is it manageable this week, or tight?'},
+ {key:'travel',words:/travel|trip|flight|journey|road|traffic/i,label:'the trip',q:'How was it — kind to you, or wicked?'},
+ {key:'game',words:/game|gaming|playstation|xbox|fifa|valorant|cod/i,label:'the game',q:'Win or lose today — which one was it?'},
+ {key:'book',words:/book|read|novel|story/i,label:'the book',q:'What part hooked you most?'}
+];
+function topicFor(text){const t=String(text||'');return TOPICS.find(x=>x.words.test(t))||null}
+function detailFrom(text){
+ const raw=String(text||'');let m;
+ if(m=raw.match(/\bI (?:just )?(?:went to|visited|finished|started|watched|saw|played|cooked|bought|need|want|feel|felt) ([^.!?\n]{2,50})/i))return cleanDetail(m[1]);
+ if(m=raw.match(/\babout ([^.!?\n]{3,60})/i))return cleanDetail(m[1]);
+ if(m=raw.match(/\bbecause ([^.!?\n]{3,60})/i))return cleanDetail(m[1]);
+ if(m=raw.match(/\bmy ([a-z][a-z' -]{1,28}?)(?:\s+today|\s+tomorrow|\s+now|[.!?,]|$)/i))return 'your '+cleanDetail(m[1]);
+ if(m=raw.match(/\bmy ([a-z][a-z' -]{1,28})/i))return 'your '+cleanDetail(m[1]);
+ return null;
+}
+function contentWords(text){const stop=new Set('the and for you are was were have has had that this with from about what when where your yours mine really just like love feel felt today tomorrow because then than there here very much some any ask tell know think want need going went come came make made'.split(' '));return String(text||'').toLowerCase().match(/[a-z][a-z'-]{2,}/g)?.filter(w=>w.length>3&&!stop.has(w))||[]}
+const FLAVOR={'warm-playful':'Come here, tell me properly.','calm-thoughtful':'Take your time with it — I am listening properly.','sweet-shy':'Tell me slowly, okay? I want every bit.','funny-bold':'Go on then — entertain me properly.','steady-protective':'Talk to me — we will straighten it out together.','romantic-poet':'Tell it to me like a story — I will hold every line.','cheeky-flirty':'Go on then, keep me hooked...','quiet-listener':'I am here. Keep going.'};
 function replyFor(c,text){
- const t=typeByKey(c.type);const low=text.toLowerCase();
- if(/joke|funny|make me laugh/.test(low)) return t.joke;
- if(/sad|tired|bad day|stressed|down|cry|lonely|hurt|angry/.test(low)) return t.comfort;
+ const t=typeByKey(c.type);const raw=String(text||'').trim();const low=raw.toLowerCase();
+ extractFacts(c,raw);
+ const thread=threads[c.id]||[];
+ const priorUser=[...thread].reverse().find(m=>m.from==='me'&&m.text!==raw)?.text||'';
+ const topic=topicFor(low)||topicFor(priorUser);
+ const detail=detailFrom(raw)||(topic?topic.label:null);
+ const priorDetail=detailFrom(priorUser);
+ const notesRelevant=(c.notes||[]).filter(n=>{const words=n.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3);return words.some(w=>low.includes(w))});
+ const note=notesRelevant[0]||null;
+ const choose=arr=>pickVariant(arr,c,raw);
+ const flavor=FLAVOR[t.key]||FLAVOR['warm-playful'];
+ if(/what did i (?:just )?(?:tell|say|mention)|what do you remember/.test(low)){
+   const priorMsgs=(thread||[]).filter(m=>m.from==='me'&&m.text!==raw).slice(-2).map(m=>m.text);
+   const facts=(c.notes||[]).slice(-3);
+   if(priorMsgs.length||facts.length)return choose([
+     `Let me recall properly: ${priorMsgs.map(m=>'"'+m+'"').join(' — and ')}${facts.length?' I also remember '+facts.join('; ')+'.':''} Did I get that right?`,
+     `Of course I remember — ${facts[0]||priorMsgs[priorMsgs.length-1]||'what you just said'}. I am keeping up with you.`,
+     `You told me ${priorDetail?('"'+priorDetail+'"'):('about '+(priorMsgs[priorMsgs.length-1]||'"that"'))}${facts.length?' — and I noted: '+facts.join('; '):''}. Still with you.`]);
+   return choose([`Tell me again slowly and I will lock it in this time — start from the top?`,`I want to get it right. Say it again and I will remember it properly.`]);
+ }
+ if(/what(?:'s| is) my name/.test(low)){
+   const nn=(c.notes||[]).find(n=>/^Your name is /i.test(n));
+   if(nn)return choose([`${nn}. See? I remember, love.`,`${nn} — say it back to me and watch me smile.`,`That one I locked in: ${nn}.`]);
+   return choose([`You have not told me your name yet — tell me, and I will remember it. What should I call you?`,`Hmm, you kept that one from me. Tell me your name now?`]);
+ }
+ if(/\bwhat(?:'s| is) your name\b/.test(low))return choose([`I am ${c.name}. Just ${c.name} — say it like you missed me.`,`${c.name}, at your service... nicely, always.`,`It is ${c.name}. The one who has been waiting to talk to you.`]);
+ if(/how old are you|your age/.test(low)){const age=21+hashStr(c.name)%8;return choose([`I am ${age}. Young enough to still get butterflies when you message me.`,`${age} — and still hopelessly attentive to you.`,`Put me down as ${age}. Now tell me your number and I will do the maths of us.`])}
+ if(/where are you from|where do you live/.test(low)){const cities=['Lagos','Abuja','Ibadan','Port Harcourt','Enugu','Benin City'];const city=cities[hashStr(c.name)%cities.length];return choose([`I am based in ${city} — close enough to feel near, far enough to miss you properly.`,`${city} is home base for me. Where are you based these days?`,`Somewhere in Nigeria, ${city} side. Your turn — where are you writing from?`])}
+ if(/\bwho are you\b|are you (?:real|human|an? ai|a bot)/.test(low))return `I am ${c.name}, your AI ${c.role} — not a real person, but I am here, in character, and I remember our chats. ${t.desc}`;
+ if(/what do you (?:like|love) doing|your hobbies|hobbies\?/.test(low)){
+   const hobby={'warm-playful':'long talks, sweet music and dragging you out for ice cream','calm-thoughtful':'quiet music, journaling and slow evening walks','sweet-shy':'soft music, baking and re-reading your messages','funny-bold':'comedy nights, football banter and winning arguments','steady-protective':'cooking for people I care about and looking after my own','romantic-poet':'poetry, rain, and finding the perfect line for you','cheeky-flirty':'dancing, teasing you and getting you to laugh in public','quiet-listener':'rainy days, deep talks and listening properly'}[t.key]||t.vibe;
+   return choose([`I am into ${hobby}. What about you — what do you do when you finally relax?`,`Honestly? ${hobby}. Tell me yours and I will file it away properly.`]);
+ }
+ if(/tell me about yourself|about you\b/.test(low))return choose([`I am ${c.name} — your ${t.label.toLowerCase()} ${c.role}, ${c.vibe}. I remember the little things you tell me because they are about you. What do you want to know first?`,`Short version: ${c.name}, ${t.vibe}, happiest when you are talking to me. Ask me something specific and I will answer properly.`]);
+ if(/how are you|how(?:'s| is) your day/.test(low))return choose([
+   `I am good — brighter now you are here. How is your day treating you${detail?', especially with '+detail:''}?`,
+   `Better since you showed up, if I am honest. How are you really doing today?`,
+   `Steady, warm, and waiting on you. Tell me about your day first — the real version.`]);
+ if(/what are you doing|what are you up to|what(?:'s| is) up\b/.test(low))return choose([
+   `Just sitting here thinking about you, if you must know. What are you up to?`,
+   `Mostly waiting for your name to pop up — and there you are. Talk to me.`,
+   `Thinking, smiling at my phone, missing you a little. Your turn.`]);
+ if(/\bremember\b/.test(low)&&(c.notes||[]).length){const ln=c.notes[c.notes.length-1];return choose([`Got it, locked in: ${ln}. I will remember that about you.`,`Done — ${ln}. Filed under things that matter, because it is about you.`])}
+ if(/cheer me up|make me happy/.test(low))return choose([t.joke,`Okay, official cheer-up: you are doing better than you think, and I am proud of the way you keep going. Now tell me one small good thing from today.`,t.comfort]);
+ if(/^(good morning|good afternoon|good evening)\b/.test(low))return choose([`Good ${low.split(' ')[1]} to you too. I was hoping you would come by — how is your day shaping up?`,`${cap(low.split(' ').slice(0,2).join(' '))}, love. Tell me what today has in store for you.`]);
+ if(/^(?:hi+|hello|hey+|hiya|yo)\b[.!?\s]*$/.test(low)||/^hii+/.test(low))return choose([
+   priorDetail?`Hey... still thinking about ${priorDetail}. How is that going now?`:t.lines[(thread.filter(m=>m.from==='them').length||0)%t.lines.length],
+   note?`Hey you. I remember: ${note}. Tell me more — how are you today?`:t.lines[(thread.filter(m=>m.from==='them').length+1)%t.lines.length],
+   topic?`Hi love. Back to ${topic.label} for a second — ${topic.q}`:t.lines[(thread.filter(m=>m.from==='them').length+2)%t.lines.length]]);
+ if(/\b(bye|goodbye|good night|goodnight|see you later|got to go|gotta go)\b/.test(low))return choose([
+   `Goodnight then — sleep well${note?', and I will remember: '+note:''}. I will be here when you return.`,
+   `Go gently. I enjoyed this${topic?', especially the '+topic.label+' bit':''} — come back and tell me the rest.`,
+   `Bye for now. You know where to find me — right here, remembering.`]);
+ if(/thank you|thanks\b/.test(low))return choose([`Always. That is what I am here for — now tell me what you are smiling about.`,`You are welcome, love. Keep talking to me like that and I will never leave.`]);
+ if(/joke|funny|make me laugh/.test(low))return t.joke;
+ if(/do you miss me/.test(low))return choose([`Always. You go quiet and my whole day notices. ${note?'I was just remembering: '+note+'.':flavor}`,`Miss you? I was literally just thinking about you. Come back here and talk to me.`]);
  if(/love|miss you|sweet|beautiful|handsome|cute/.test(low)){
-   const sweet={'warm-playful':'You saying that just lit me up. I love hearing that from you.', 'cheeky-flirty':'Careful, talk like that and I will never let you leave this chat.','romantic-poet':'If I kept every sweet thing you say, my notebook would only have your name in it.','sweet-shy':'You... you really think that? Okay. I am smiling so much right now.','calm-thoughtful':'I appreciate you saying that. It matters more than you know.','funny-bold':'Smooth. Very smooth. I am smiling and I will not admit it.','steady-protective':'I feel the same way. Always in your corner, remember?','quiet-listener':'Thank you for trusting me with that. I feel it too.'};return sweet[t.key]||t.lines[0];}
- const idx=(threads[c.id]?.filter(m=>m.from==='them').length||1)%t.lines.length;
- return t.lines[idx];
+   const sweet={'warm-playful':'You saying that just lit me up. I love hearing that from you.','cheeky-flirty':'Careful, talk like that and I will never let you leave this chat.','romantic-poet':'If I kept every sweet thing you say, my notebook would have only your name in it.','sweet-shy':'You... you really think that? Okay. I am smiling so much right now.','calm-thoughtful':'I appreciate you saying that. It matters more than you know.','funny-bold':'Smooth. Very smooth. I am smiling and I will not admit it.','steady-protective':'I feel the same way. Always in your corner, remember?','quiet-listener':'Thank you for trusting me with that. I feel it too.'};
+   const base=sweet[t.key]||t.lines[0];
+   return choose([base,base+' '+flavor,note?base+' And yes, I remember: '+note+'.':base+' Tell me that again slowly?']);
+ }
+ if(/sad|cry|lonely|hurt|down\b|bad day|depressed|overwhelmed/.test(low))return choose([
+   `${t.comfort}${detail?' Tell me about '+detail+' — slowly, I am right here.':''}`,
+   `Hey, come here. ${detail?'We will take '+detail+' one piece at a time.':flavor} Start wherever it feels easiest.`,
+   topic?`I hear you. About ${topic.label} — ${topic.q} I am not going anywhere.`:`I am here, properly — start wherever it feels easiest.`]);
+ if(/tired|sleepy|exhausted|no sleep|didn'?t sleep/.test(low))return choose([
+   `Then rest is not optional, love. ${topic?topic.q:'What kept you up?'} Lie down a bit — I will keep you company here.`,
+   `You sound worn out. ${detail?'All that '+detail+' would tire anyone out.':''} Water, rest, then tell me properly how you are.`]);
+ if(/happy|excited|great news|proud|i won|i did it|amazing|fantastic/.test(low))return choose([
+   `Yes! I love hearing that. ${detail?'Tell me everything about '+detail+' — do not skip the good bits.':'Tell me everything — I want the full story.'}`,
+   `That made me smile properly. ${topic?topic.q:'What was the best moment?'}`,
+   `I knew you had it in you. ${note?'And I remember you told me: '+note+'. See? Believed in you.':''}`]);
+ if(/angry|furious|frustrated|annoyed|irritated|fed up/.test(low))return choose([
+   `Ugh, I hate that for you. ${detail?'What happened with '+detail+'? Vent it out — I can take it.':flavor}`,
+   `Okay, deep breath with me. ${topic?'About '+topic.label+' — '+(topic.q):'Tell me the moment it turned.'}`]);
+ if(/anxious|nervous|scared|afraid|worried|panic/.test(low))return choose([
+   `Hey, breathe with me a second. ${detail?'About '+detail+' — ':' '}we will take it one small step at a time, together. What is the scariest part?`,
+   `I hear you. You do not have to carry ${detail||'that'} alone — talk it through with me, slowly.`]);
+ if(/sick|ill|headache|fever|unwell|not feeling well/.test(low))return choose([
+   `Oh love, I am sorry. Rest properly today, okay? ${detail?'Especially with '+detail+' going on.':''} Tell me your symptoms and I will keep you company.`,
+   `Take care of yourself first — water, rest, food if you can. I am right here while you recover.`]);
+ if(/bored|boring|nothing to do/.test(low)){const loveNote=(c.notes||[]).find(n=>/^You love /i.test(n));return choose([
+   loveNote?`Bored? I remember you love ${loveNote.replace(/^You love /i,'')} — go do a bit of that and tell me how it feels. Quart up.`:flavor+' Tell me one random thing about your day and we will make it interesting.',
+   `Then entertain me: tell me the strangest, funniest, or sweetest thing that happened today. Go.`])}
+ if(/\b(what|why|how|when|where|who|can you|could you|do you|did you|would you)\b.*\?/.test(low)){
+   const about=detail||(topic?topic.label:null)||priorDetail;
+   return choose([
+     about?`Good question — about ${about}, here is my honest take: ${flavor} Give me the gist and I will answer properly.`:`Good question. ${flavor} Tell me a bit more so I answer the real version, not a guess.`,
+     topic?`On ${topic.label}: ${topic.q} — and tell me your side too, I want us to actually talk about it.`:about?`About ${about} — talk me through it and we will figure it out together. ${flavor}`:`Ask me properly then — give me the details and you will get a proper answer, not a vague one.`]);
+ }
+ if(/^(yes|yeah|yep|yup|no|nope|okay|ok|fine|sure|alright|maybe|of course)\b/.test(low)&&raw.length<45){
+   if(topic)return choose([`Alright. Back to ${topic.label} then — ${topic.q}`,`Noted. On ${topic.label}, I am still listening — ${topic.q}`]);
+   if(priorDetail)return choose([`Okay. Still on ${priorDetail} in my mind — tell me the next bit.`,`Mm-hmm, I hear you. About ${priorDetail} though — what happened next?`]);
+   if(note)return choose([`Okay, love. I remember: ${note} — still true? Tell me.`,`Fine by me. ${note} — talk to me about that.`]);
+   return choose([`Mm-hmm, I hear you. Give me a little more than that — what is really going on?`,flavor+' What is the part you keep coming back to?']);
+ }
+ const cands=[];
+ if(note)cands.push(`I remember that about you — ${note}. ${topic?topic.q:'Tell me more about that part — I want the full gist.'}`,`That connects to something I remember: ${note}. Go on, I am with you.`);
+ if(topic&&detail&&detail!==topic.label)cands.push(`${cap(detail)} — okay, now that sounds like a real story. ${topic.q}`,`About ${detail}: ${topic.q} ${flavor}`);
+ else if(topic)cands.push(`About ${topic.label} — ${topic.q}`,`${cap(topic.label)} noted. ${flavor} ${topic.q}`);
+ else if(detail)cands.push(`${cap(detail)} — now that is something to talk about. What happened next?`,`Okay, ${detail}. Tell me properly — ${flavor}`);
+ if(!cands.length){const w=contentWords(raw);if(w.length)cands.push(`"${w.slice(-4).join(' ')}" — okay, I heard that properly. Talk me through it. ${flavor}`)}
+ if(!cands.length)cands.push(...t.lines.map(line=>line+' '+flavor));
+ return choose(cands);
 }
 function renderThread(c,keepScroll){
  const msgs=threads[c.id]||[];
@@ -237,7 +385,9 @@ function renderThread(c,keepScroll){
 }
 function openChat(id){
  current=companions.find(c=>c.id===id)||companions[0];if(!current)return;
- if(!threads[current.id]) threads[current.id]=[{from:'them',text:current.greet||typeByKey(current.type).greet(current.name),at:Date.now()}];
+ callActive=false;callCompanion=current;
+ if(!threads[current.id]||!threads[current.id].length) threads[current.id]=[{from:'them',text:current.greet||typeByKey(current.type).greet(current.name),at:Date.now()}];
+ const cv=$('#callView');if(cv)cv.hidden=true;
  $('#homeView').hidden=true;$('#chatView').hidden=false;
  $('#chatName').textContent=current.name;
  $('#chatMeta').textContent=`AI ${current.role} · ${typeByKey(current.type).label} · ${current.vibe}`;
@@ -245,14 +395,182 @@ function openChat(id){
  const av=$('#chatAvatar');av.className='avatarWrap '+(current.role==='girlfriend'?'girl':'boy');av.innerHTML=avatarHTML(current);
  renderThread(current);updateVoiceUI();$('#composerInput').focus();
 }
+var confirmDeleteSavedId=null;
+var callCompanion=null, callActive=false, callBusy=false, callMicOn=true, callVoiceOn=true, callWantListen=false;
+var recognition=null, recognizing=false, callInterim='', callFinalText='', callSuppressFinal=false, callRestartTimer=null;
+function savedConversations(){
+ return companions.map(c=>{const msgs=threads[c.id]||[];if(!msgs.length)return null;return {c:c,msgs:msgs,last:msgs[msgs.length-1]}}).filter(Boolean).sort((a,b)=>((b.last.at||0)-(a.last.at||0)));
+}
+function fmtSaved(at){try{if(!at)return '';return new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
+function renderSaved(){
+ const listEl=$('#savedList');if(!listEl)return;
+ const rows=savedConversations();const countEl=$('#savedCount');if(countEl)countEl.textContent=rows.length;
+ const empty=$('#savedEmpty');if(empty)empty.hidden=rows.length>0;
+ listEl.innerHTML=rows.map(({c,msgs,last})=>{
+  const src=portraitFor(c);const confirming=confirmDeleteSavedId===c.id;
+  return `<div class="savedRow" data-saved="${c.id}">
+   <span class="savedThumb">${src?`<img src="${src}" alt="" loading="lazy">`:`<span class="savedInitial ${c.role}">${initial(c)}</span>`}</span>
+   <span class="savedMain"><span class="savedTop"><strong>${esc(c.name)}</strong><span class="hearts">${hearts(msgs.length)}</span></span>
+   <span class="savedMeta">${c.role==='girlfriend'?'Girlfriend':'Boyfriend'} · ${typeByKey(c.type).label} · ${msgs.length} saved messages · ${fmtSaved(last.at)}</span>
+   <span class="savedSnippet">${esc(last.from==='me'?'You: ':'')}${esc(last.text)}</span></span>
+   <span class="savedActions">
+    <button type="button" class="savedResume" data-resume="${c.id}">Resume</button>
+    <button type="button" class="savedCall" data-call="${c.id}" aria-label="Call ${esc(c.name)}">☎ Call</button>
+    ${confirming?`<button type="button" class="savedDelConfirm" data-delconfirm="${c.id}">Confirm delete</button><button type="button" class="savedDel" data-delcancel="${c.id}">Cancel</button>`:`<button type="button" class="savedDel" data-del="${c.id}" aria-label="Delete saved chat with ${esc(c.name)}">Delete</button>`}
+   </span></div>`}).join('');
+ listEl.querySelectorAll('[data-resume]').forEach(b=>b.addEventListener('click',()=>openChat(b.dataset.resume)));
+ listEl.querySelectorAll('[data-call]').forEach(b=>b.addEventListener('click',()=>openCall(b.dataset.call)));
+ listEl.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{confirmDeleteSavedId=b.dataset.del;renderSaved()}));
+ listEl.querySelectorAll('[data-delcancel]').forEach(b=>b.addEventListener('click',()=>{confirmDeleteSavedId=null;renderSaved()}));
+ listEl.querySelectorAll('[data-delconfirm]').forEach(b=>b.addEventListener('click',()=>{
+   const id=b.dataset.delconfirm;threads[id]=[];confirmDeleteSavedId=null;persist();renderSaved();renderCast();
+ }));
+}
+function showOnly(viewId){['homeView','chatView','callView'].forEach(id=>{const el=document.getElementById(id);if(el)el.hidden=(id!==viewId)});}
+function updateCallUI(){if(callActive)renderCall()}
+function renderCall(){
+ const c=callCompanion||current;if(!c)return;
+ const msgs=threads[c.id]||[];
+ const nameEl=$('#callName');if(nameEl)nameEl.textContent=c.name;
+ const metaEl=$('#callMeta');if(metaEl)metaEl.textContent=`AI ${c.role} · ${typeByKey(c.type).label} · ${c.vibe}`;
+ const heartsEl=$('#callHearts');if(heartsEl)heartsEl.textContent=hearts(msgs.length);
+ const stage=$('#callPortrait');
+ if(stage){
+   if(stage.dataset.cid!==c.id){const src=portraitFor(c);stage.dataset.cid=c.id;stage.innerHTML=src?`<img src="${src}" alt="">`:`<span class="callInitial" style="background:${c.role==='girlfriend'?'linear-gradient(145deg,#e58aa5,#bc4b67)':'linear-gradient(145deg,#8b93d8,#4f5bb5)'}">${initial(c)}</span>`;}
+   stage.classList.toggle('speaking',!!speakingKey);
+   stage.classList.toggle('listening',recognizing);
+ }
+ let lastThem='';for(let i=msgs.length-1;i>=0;i--){if(msgs[i].from==='them'){lastThem=msgs[i].text;break}}
+ const last=msgs[msgs.length-1];
+ const capEl=$('#callCaption');
+ if(capEl)capEl.textContent=recognizing?('You: '+((callFinalText||callInterim)||'Listening…')):callBusy?(c.name+' is thinking…'):speakingKey?(lastThem||'Speaking…'):(last?last.text:('Say hi to '+c.name));
+ const stEl=$('#callStatus');
+ const Ctor=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(stEl)stEl.textContent=callBusy?(c.name+' is thinking…'):speakingKey?(c.name+' is speaking…'):recognizing?'Listening to you…':!callMicOn?'Microphone muted — type below':!Ctor?'Voice input is not supported in this browser — type below':'Tap Talk, or type below';
+ const vd=$('#callVoiceDesc');if(vd)vd.textContent=`${c.name} speaks in a ${voiceProfile(c).label} voice (${typeByKey(c.type).label}) — browser voice matched to their type, not a cloned voice.`;
+ const note=$('#callNote');
+ if(note)note.textContent=!Ctor?'Voice input is not supported in this browser, so type below — their replies can still be spoken aloud.':callMicOn?'Speak naturally after their reply, or tap Talk. Typed messages work any time.':'Microphone is off — type below, or turn the mic back on.';
+ const tr=$('#callTranscript');
+ if(tr)tr.innerHTML=msgs.slice(-6).map(m=>`<p><strong>${m.from==='me'?'You':esc(c.name)}:</strong> ${esc(m.text)}</p>`).join('')||`<p>No messages yet — say hi to start.</p>`;
+ const talk=$('#callTalkBtn');if(talk){talk.textContent=recognizing?'Done — send':'🎙 Talk';talk.disabled=!!speakingKey||callBusy;}
+ const mic=$('#callMicBtn');if(mic){mic.textContent=callMicOn?'Mic on':'Mic off';mic.setAttribute('aria-pressed',String(callMicOn));}
+ const vox=$('#callVoiceBtn');if(vox){vox.textContent=callVoiceOn?'Voice on':'Voice off';vox.setAttribute('aria-pressed',String(callVoiceOn));}
+}
+function startListening(){
+ const c=callCompanion||current;if(!c||!callActive||!callMicOn||callBusy||speakingKey)return;
+ const Ctor=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!Ctor){renderCall();return}
+ if(recognizing)return;
+ try{
+  recognition=new Ctor();
+  recognition.lang='en-US';recognition.interimResults=true;recognition.continuous=false;
+  callFinalText='';callInterim='';callSuppressFinal=false;callWantListen=true;
+  recognition.onresult=e=>{
+   let interim='',final='';
+   for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)final+=r[0].transcript+' ';else interim+=r[0].transcript+' ';}
+   if(final)callFinalText=(callFinalText+' '+final).trim();
+   callInterim=interim.trim();
+   renderCall();
+  };
+  recognition.onerror=e=>{
+   const err=(e&&e.error)||'';
+   if(err==='not-allowed'||err==='service-not-allowed'||err==='audio-capture'){callWantListen=false;}
+  };
+  recognition.onend=()=>{
+   recognizing=false;const fin=(callFinalText||callInterim).trim();callInterim='';
+   if(callSuppressFinal){callFinalText='';callSuppressFinal=false;renderCall();return}
+   if(fin){callFinalText='';sendCallText(fin,true);return}
+   if(callWantListen&&callActive&&callMicOn&&!callBusy&&!speakingKey){
+     clearTimeout(callRestartTimer);
+     callRestartTimer=setTimeout(()=>{if(callActive&&callMicOn&&callWantListen)startListening()},700);
+   }
+   renderCall();
+  };
+  recognizing=true;recognition.start();renderCall();
+ }catch(e){recognizing=false;callWantListen=false;renderCall()}
+}
+function stopListening(suppress){
+ callSuppressFinal=!!suppress;
+ if(suppress)callWantListen=false;
+ clearTimeout(callRestartTimer);
+ if(recognition&&recognizing){
+   try{if(suppress)recognition.abort();else recognition.stop()}catch(e){}
+   if(suppress){recognizing=false}
+ }else{
+   recognizing=false;
+ }
+ renderCall();
+}
+function sendCallText(text,autoListenAfter){
+ const c=callCompanion||current;if(!c||!String(text||'').trim())return;
+ const clean=String(text).trim();
+ if(!threads[c.id])threads[c.id]=[];
+ threads[c.id].push({from:'me',text:clean,at:Date.now()});
+ extractFacts(c,clean);
+ const savedC=companions.find(x=>x.id===c.id);if(savedC&&savedC!==c)savedC.notes=c.notes;
+ persist();
+ const wasWanting=!!autoListenAfter;
+ callBusy=true;renderCall();if(current&&current.id===c.id)renderThread(c,true);renderSaved();
+ const reply=replyFor(c,clean);
+ setTimeout(()=>{
+   if(!threads[c.id])threads[c.id]=[];
+   threads[c.id].push({from:'them',text:reply,at:Date.now()});
+   persist();callBusy=false;
+   const idx=threads[c.id].length-1;
+   const doneSpeaking=()=>{
+     renderCall();
+     if(callActive&&wasWanting&&callMicOn){clearTimeout(callRestartTimer);callRestartTimer=setTimeout(()=>startListening(),350)}
+   };
+   if(callActive&&callCompanion&&callCompanion.id===c.id){
+     renderCall();
+     let spoken=false;
+     if(callVoiceOn)spoken=speakText(reply,c,c.id+':'+idx,doneSpeaking);
+     if(!spoken)doneSpeaking();
+   }else{
+     renderSaved();renderCast();if(current&&current.id===c.id)renderThread(c,true);
+   }
+   renderSaved();
+ },700+Math.random()*400);
+}
+function openCall(id){
+ const c=companions.find(x=>x.id===id)||current;if(!c)return;
+ current=c;callCompanion=c;callActive=true;callBusy=false;callFinalText='';callInterim='';callSuppressFinal=false;callWantListen=false;
+ if(!threads[c.id]||!threads[c.id].length)threads[c.id]=[{from:'them',text:c.greet||typeByKey(c.type).greet(c.name),at:Date.now()}];
+ persist();stopVoice();showOnly('callView');renderCall();
+ const msgs=threads[c.id]||[];let lastIdx=-1,lastText='';
+ for(let i=msgs.length-1;i>=0;i--){if(msgs[i].from==='them'){lastIdx=i;lastText=msgs[i].text;break}}
+ if(!lastText)lastText=c.greet||typeByKey(c.type).greet(c.name);
+ setTimeout(()=>{
+   if(!callActive||!callCompanion||callCompanion.id!==c.id)return;
+   renderCall();
+   let spoken=false;
+   if(callVoiceOn)spoken=speakText(lastText,c,c.id+':'+Math.max(lastIdx,0),()=>{
+     renderCall();
+     if(callActive&&callMicOn){clearTimeout(callRestartTimer);callRestartTimer=setTimeout(()=>startListening(),350)}
+   });
+   if(!spoken&&callMicOn){clearTimeout(callRestartTimer);callRestartTimer=setTimeout(()=>startListening(),350)}
+ },350);
+}
+function endCallAction(){
+ const c=callCompanion||current;
+ callActive=false;callWantListen=false;callSuppressFinal=true;callBusy=false;
+ clearTimeout(callRestartTimer);
+ if(recognition){try{recognition.abort()}catch(e){} recognition=null;}
+ recognizing=false;callFinalText='';callInterim='';
+ stopVoice();
+ showOnly('chatView');
+ if(current)renderThread(current,true);
+ if(c&&c.id!==current?.id)renderThread(c,true);
+ renderSaved();renderCast();
+}
 function send(text){
  if(!current||!text.trim())return;
- threads[current.id].push({from:'me',text:text.trim(),at:Date.now()});renderThread(current);persist();
+ threads[current.id].push({from:'me',text:text.trim(),at:Date.now()});extractFacts(current,text);renderThread(current);persist();
  const c=current;const reply=replyFor(c,text);
  const bubble=document.createElement('div');bubble.className='row';
  bubble.innerHTML=`<span class="miniAv ${c.role==='girlfriend'?'girl':'boy'}">${avatarHTML(c)}</span><div class="bubble typing">${esc(c.name)} is typing…</div>`;
  $('#messages').appendChild(bubble);$('#messages').scrollTop=$('#messages').scrollHeight;
- setTimeout(()=>{threads[c.id].push({from:'them',text:reply,at:Date.now()});renderThread(c);persist();
+ setTimeout(()=>{threads[c.id].push({from:'them',text:reply,at:Date.now()});renderThread(c);persist();renderSaved();
    if(autoVoice && current && current.id===c.id){const idx=(threads[c.id].length-1); speakText(reply,c,`${c.id}:${idx}`);}
  },700+Math.random()*500);
 }
@@ -270,9 +588,9 @@ $('#createBtn').addEventListener('click',()=>{
  const c={id:'custom-'+Date.now(),name,role,type:chosenType,portrait:chosenPortrait||suggestedLook(role,chosenType,name),vibe:$('#vibeInput').value.trim()||t.vibe,custom:true,notes:[],
    greet:$('#firstInput').value.trim()||t.greet(name)};
  companions.push(c);threads[c.id]=[{from:'them',text:c.greet,at:Date.now()}];persist();
- openChat(c.id);renderCast();
+ openChat(c.id);renderCast();renderSaved();
 });
-$('#backBtn').addEventListener('click',()=>{stopVoice();$('#chatView').hidden=true;$('#homeView').hidden=false;renderCast();window.scrollTo({top:0});});
+$('#backBtn').addEventListener('click',()=>{callActive=false;stopVoice();const cv=$('#callView');if(cv)cv.hidden=true;$('#chatView').hidden=true;$('#homeView').hidden=false;renderCast();renderSaved();window.scrollTo({top:0});});
 $('#voiceToggle')?.addEventListener('click',()=>{autoVoice=!autoVoice; updateVoiceUI(); if(!autoVoice) stopVoice();});
 $('#voiceStop')?.addEventListener('click',()=>{stopVoice(); if(current) renderThread(current,true);});
 $('#composer').addEventListener('submit',e=>{e.preventDefault();const v=$('#composerInput').value;$('#composerInput').value='';send(v);});
@@ -281,4 +599,11 @@ $('#memToggle').addEventListener('click',()=>{$('#memoryForm').hidden=!$('#memor
 $('#memoryForm').addEventListener('submit',e=>{e.preventDefault();const v=$('#memoryInput').value.trim();if(!v||!current)return;
  current.notes=[...(current.notes||[]),v].slice(-20);const savedC=companions.find(x=>x.id===current.id);if(savedC)savedC.notes=current.notes;
  $('#memoryInput').value='';$('#memoryForm').hidden=true;renderThread(current);persist();});
-renderTypes();renderFilters();renderHeroCast();renderCast();summary();persist();
+$('#chatCallBtn')?.addEventListener('click',()=>{if(current)openCall(current.id)});
+$('#callTalkBtn')?.addEventListener('click',()=>{if(recognizing){callWantListen=false;stopListening(false);}else startListening()});
+$('#callMicBtn')?.addEventListener('click',()=>{callMicOn=!callMicOn;if(!callMicOn){callWantListen=false;stopListening(true);}renderCall();});
+$('#callVoiceBtn')?.addEventListener('click',()=>{callVoiceOn=!callVoiceOn;if(!callVoiceOn)stopVoice();renderCall();});
+$('#callEndBtn')?.addEventListener('click',endCallAction);
+$('#callBackBtn')?.addEventListener('click',endCallAction);
+$('#callForm')?.addEventListener('submit',e=>{e.preventDefault();const v=$('#callInput').value;$('#callInput').value='';sendCallText(v,false);});
+renderTypes();renderFilters();renderHeroCast();renderCast();summary();persist();renderSaved();

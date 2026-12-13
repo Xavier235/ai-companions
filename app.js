@@ -90,8 +90,8 @@ function pickVoice(c){
   const isFemaleVoice=v=>/female|zira|eva|aria|jenny|samantha|victoria|karen|moira|tessa|veena|fiona|serena|allison|ava/i.test(v.name||'');
   const isMaleVoice=v=>!isFemaleVoice(v)&&/male|david|guy|christopher|eric|daniel|arthur|fred|george|brian|alex|thomas/i.test(v.name||'');
   const gendered=v=>wantFem?isFemaleVoice(v):isMaleVoice(v);
-  const isGoogle=v=>/^google/i.test(v.name||'');
-  const isMicrosoft=v=>/^microsoft/i.test(v.name||'');
+  const isGoogle=v=>(v.name||'').toLowerCase().indexOf('google')===0;
+  const isMicrosoft=v=>(v.name||'').toLowerCase().indexOf('microsoft')===0;
   const googleGendered=pool.find(v=>isGoogle(v)&&gendered(v));
   if(googleGendered) return googleGendered;
   const localGendered=pool.find(v=>gendered(v)&&!isMicrosoft(v));

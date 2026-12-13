@@ -5,9 +5,12 @@
 const TYPES = ['warm-playful','calm-thoughtful','sweet-shy','funny-bold','steady-protective','romantic-poet','cheeky-flirty','quiet-listener'];
 const EMOTIONS = ['comfort','laugh','excited','affection','warm'];
 const MOODS = ['happy','joyful','proud','calm','comforted','content','sad','lonely','worried','hurt','anxious','touched','angry','tired','missed','obsessed','shy'];
+// Gender is matched by role: every girlfriend voice below is a female prebuilt
+// voice and every boyfriend voice is male. Distinctness within gender comes
+// from the different voice per type plus the per-companion pitch/tone prompt lines.
 const VOICE_BY = {
   girlfriend:{'warm-playful':'Autonoe','calm-thoughtful':'Vindemiatrix','sweet-shy':'Leda','funny-bold':'Aoede','steady-protective':'Despina','romantic-poet':'Callirrhoe','cheeky-flirty':'Zephyr','quiet-listener':'Achernar'},
-  boyfriend:{'warm-playful':'Puck','calm-thoughtful':'Gacrux','sweet-shy':'Achird','funny-bold':'Fenrir','steady-protective':'Orus','romantic-poet':'Algieba','cheeky-flirty':'Zubenelgenubi','quiet-listener':'Iapetus'}
+  boyfriend:{'warm-playful':'Puck','calm-thoughtful':'Gacrux','sweet-shy':'Charon','funny-bold':'Fenrir','steady-protective':'Orus','romantic-poet':'Algieba','cheeky-flirty':'Zubenelgenubi','quiet-listener':'Iapetus'}
 };
 const STYLE = {
   comfort:'Speak slowly, softly and with genuine comfort and sympathy, gentle pauses, like comforting someone who is sad.',
@@ -69,6 +72,8 @@ module.exports = async function(req, res){
     const mood = MOODS.includes(body.mood) ? body.mood : '';
     const nat = ACCENT_BY_NAT[body.nat] ? body.nat : '';
     const accentStrength = ['light','strong','plain'].includes(body.accentStrength) ? body.accentStrength : 'light';
+    const voiceStyle = ['soft','bright','warm','playful'].includes(body.voiceStyle) ? body.voiceStyle : '';
+    const voiceTone = typeof body.voiceTone==='string' ? body.voiceTone.slice(0,60) : '';
     if(!text || text.length>800){ sendJson(res,400,{fallback:true,error:'invalid_text'}); return; }
     const apiKey = process.env.GEMINI_API_KEY||'';
     if(!apiKey){ sendJson(res,503,{fallback:true,error:'voice_not_configured'}); return; }
@@ -77,7 +82,8 @@ module.exports = async function(req, res){
     if(nat && accentStrength==='strong') accentLine=' Speak with '+ACCENT_BY_NAT[nat]+', clear and authentic but natural and respectful, with light local flavour in the wording.';
     else if(nat && accentStrength==='light') accentLine=' Use '+ACCENT_BY_NAT[nat]+' lightly and naturally, clear English, respectful and not exaggerated.';
     else if(nat) accentLine=' Speak clear, easy, mostly neutral English with only a very slight hint of '+ACCENT_BY_NAT[nat]+'.';
-    const prompt = STYLE[emotion]+' '+TYPE_STYLE[type]+' You are a '+(role==='girlfriend'?'girlfriend':'boyfriend')+' companion.'+accentLine+(mood?' Current feeling: '+mood+'.':'')+' Say only this line: '+text;
+    const styleLine = voiceStyle==='soft'?' Speak soft and slow, gentle and close.':voiceStyle==='bright'?' Speak bright and lively with lifted energy.':voiceStyle==='warm'?' Speak warm and steady, reassuring and calm.':voiceStyle==='playful'?' Speak playful and quick, light and teasing.':voiceTone?(' Your own voice character: '+voiceTone+'.'):'';
+    const prompt = STYLE[emotion]+' '+TYPE_STYLE[type]+' You are a '+(role==='girlfriend'?'girlfriend':'boyfriend')+' companion.'+styleLine+accentLine+(mood?' Current feeling: '+mood+'.':'')+' Say only this line: '+text;
     let g=null;
     for(let attempt=0; attempt!==2 && !g; attempt++){
       const ctrl = new AbortController();

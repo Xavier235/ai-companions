@@ -96,7 +96,30 @@ const VOICE_PROFILES={
  'cheeky-flirty':{pitch:1.12,rate:1.08,label:'playful and teasing'},
  'quiet-listener':{pitch:0.88,rate:0.84,label:'quiet, deep and attentive'}
 };
-function voiceProfile(c){return VOICE_PROFILES[c?.type]||VOICE_PROFILES['warm-playful']}
+function voiceProfile(c){
+ const base=VOICE_PROFILES[(c&&c.type)]||VOICE_PROFILES['warm-playful'];
+ if(!c)return base;
+ const h=hashStr(String(c.id||c.name||c.type||''));
+ let pitch=base.pitch+(((h%7)-3)*0.045);
+ let rate=base.rate+((((h>>3)%7)-3)*0.035);
+ const tr=(typeof traitsOf==='function')?traitsOf(c):[];
+ if(tr.indexOf('shy')>=0){rate*=0.94;pitch*=1.03}
+ if(tr.indexOf('bold')>=0){rate*=1.05;pitch*=1.03}
+ if(tr.indexOf('calm')>=0){rate*=0.95;pitch*=0.97}
+ if(tr.indexOf('funny')>=0){rate*=1.03}
+ if(tr.indexOf('romantic')>=0){rate*=0.97;pitch*=0.99}
+ let style=''; try{style=((typeof customisations!=='undefined'&&customisations[c.id]&&customisations[c.id].voiceStyle)||c.voiceStyle||'')}catch(e){style=c.voiceStyle||''}
+ let styleLabel='';
+ if(style==='soft'){pitch*=0.94;rate*=0.90;styleLabel='soft and slow'}
+ else if(style==='bright'){pitch*=1.08;rate*=1.08;styleLabel='bright and lively'}
+ else if(style==='warm'){pitch*=0.97;rate*=0.96;styleLabel='warm and steady'}
+ else if(style==='playful'){pitch*=1.05;rate*=1.12;styleLabel='playful and quick'}
+ const tones=['warm and close','bright and lively','soft and gentle','steady and reassuring','playful and teasing','calm and low','cheerful and quick'];
+ const tone=styleLabel||tones[h%tones.length];
+ const label=tone+' \u2014 '+base.label+' ('+(c.nat?c.nat+' flavour':'')+')';
+ return {pitch:Math.max(0.5,Math.min(1.6,pitch)),rate:Math.max(0.6,Math.min(1.3,rate)),label:label,tone:tone,style:style,gender:(c.role==='girlfriend'?'female':'male')};
+}
+function buildVoiceProfiles(){const out={};companions.forEach(c=>{try{const v=voiceProfile(c);out[c.id]={pitch:Math.round(v.pitch*100)/100,rate:Math.round(v.rate*100)/100,label:v.label,style:v.style||'',gender:v.gender||(c.role==='girlfriend'?'female':'male')}}catch(e){}});return out}
 let autoVoice=false, speakingKey=null, chosenPortrait=null;
 function pickVoice(c){
  try{
@@ -116,7 +139,6 @@ function pickVoice(c){
   if(strength!=='plain'&&hasLocaleGendered) return hasLocaleGendered;
   if(strength==='strong'){
     const lg=pool.find(v=>matchLocale(v)&&gendered(v)); if(lg)return lg;
-    const la=pool.find(v=>matchLocale(v)); if(la)return la;
   }
   const googleGendered=pool.find(v=>isGoogle(v)&&gendered(v));
   if(strength!=='plain'&&googleGendered&&!locales.length) return googleGendered;
@@ -126,11 +148,14 @@ function pickVoice(c){
   const localGendered=pool.find(v=>gendered(v)&&!isGoogle(v));
   if(localGendered&&strength!=='strong') return localGendered;
   if(googleGendered) return googleGendered;
-  const googleUS=pool.find(v=>isGoogle(v)&&/en[-_]us/i.test(v.lang||''));
+  const googleUS=pool.find(v=>isGoogle(v)&&/en[-_]us/i.test(v.lang||'')&&gendered(v));
   if(googleUS) return googleUS;
   const msGendered=pool.find(v=>gendered(v));
   if(msGendered) return msGendered;
-  return pool.find(v=>/en[-_](NG|GB|US)/i.test(v.lang||''))||pool[0];
+  // Gender-matched only: never assign an opposite-gender voice. If this browser
+  // has no correct-gender voice, return null and let pitch/rate shaping ride on
+  // the browser default rather than speaking a girlfriend in a male voice (or vice versa).
+  return pool.find(v=>gendered(v))||null;
  }catch(e){return null}
 }
 let speakToken=0,speakTimer=null,neuralAudio=null,serverAbort=null;const audioCache=new Map();
@@ -201,7 +226,7 @@ async function serverSpeak(text,c,key,onDone){
  const spoken=spokenText(text,c,emotion).slice(0,600);
  if(!spoken) return browserSpeak(text,c,myKey,onDone);
  let moodNow='calm'; try{moodNow=ensureEmo(c).mood}catch(e){}
- const cacheKey=c.role+'|'+c.type+'|'+emotion+'|'+(c.nat||'')+'|'+effectiveAccent(c)+'|'+hashStr(spoken);
+ const cacheKey=c.role+'|'+c.type+'|'+emotion+'|'+(c.nat||'')+'|'+effectiveAccent(c)+'|'+voiceProfile(c).label+'|'+hashStr(spoken);
  const playUrl=(url)=>{
    const audio=new Audio(url); neuralAudio=audio;
    audio.onended=()=>{if(token===speakToken&&speakingKey===myKey){speakingKey=null;updateVoiceUI();if(current&&current.id===c.id)renderThread(c,true);if(typeof updateCallUI==='function')updateCallUI();if(typeof onDone==='function'){try{onDone()}catch(e){}}}};
@@ -212,7 +237,7 @@ async function serverSpeak(text,c,key,onDone){
  if(audioCache.has(cacheKey)) return playUrl(audioCache.get(cacheKey));
  try{
   serverAbort=new AbortController();
-  const res=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},signal:serverAbort.signal,body:JSON.stringify({text:spoken,role:c.role,type:c.type,emotion:emotion,mood:moodNow,nat:c.nat||'',accentStrength:effectiveAccent(c)})});
+  const res=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},signal:serverAbort.signal,body:JSON.stringify({text:spoken,role:c.role,type:c.type,emotion:emotion,mood:moodNow,nat:c.nat||'',accentStrength:effectiveAccent(c),voiceStyle:(voiceProfile(c).style||''),voiceTone:(voiceProfile(c).tone||''),voiceGender:(c.role==='girlfriend'?'female':'male')})});
   if(token!==speakToken) return true;
   if(!res||!res.ok) throw new Error('tts '+(res&&res.status));
   const blob=await res.blob();
@@ -332,10 +357,10 @@ companions.forEach(c=>{if(savedNotes[c.id]&&savedNotes[c.id].length)c.notes=save
 const savedMoods=saved.moods||{};
 companions.forEach(c=>{if(savedMoods[c.id])c.mood=savedMoods[c.id];});
 let customisations=(saved&&saved.customisations&&typeof saved.customisations==='object')?saved.customisations:{};
-function applyCustomisations(){companions.forEach(c=>{const cu=customisations[c.id];if(!cu)return;if(cu.portrait)c.portrait=cu.portrait;if(Array.isArray(cu.traits)&&cu.traits.length)c.traits=cu.traits.slice();if(cu.backstory)c.backstory=String(cu.backstory).slice(0,200);if(cu.vibe)c.vibe=String(cu.vibe).slice(0,120);if(['light','strong','plain'].indexOf(cu.accentOverride)>=0)c.accentOverride=cu.accentOverride;else if(cu.accentOverride==='')delete c.accentOverride;});}
+function applyCustomisations(){companions.forEach(c=>{const cu=customisations[c.id];if(!cu)return;if(cu.portrait)c.portrait=cu.portrait;if(Array.isArray(cu.traits)&&cu.traits.length)c.traits=cu.traits.slice();if(cu.backstory)c.backstory=String(cu.backstory).slice(0,200);if(cu.vibe)c.vibe=String(cu.vibe).slice(0,120);if(['light','strong','plain'].indexOf(cu.accentOverride)>=0)c.accentOverride=cu.accentOverride;else if(cu.accentOverride==='')delete c.accentOverride;if(['soft','bright','warm','playful'].indexOf(cu.voiceStyle)>=0)c.voiceStyle=cu.voiceStyle;else if(cu.voiceStyle==='')delete c.voiceStyle;});}
 applyCustomisations();
 STARTERS.forEach(s=>{ if(!threads[s.id]) threads[s.id]=[{from:'them',text:s.greet,at:Date.now()}] });
-function persist(){ try{const notes={},moods={};companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes;if(c.emo)moods[c.id]=c.emo;else if(c.mood)moods[c.id]=c.mood});localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads,notes,moods,profile:userProfile,swipes:swipes,checkInsToday:(typeof checkInsToday!=='undefined'?checkInsToday:{}),customisations:customisations}))}catch(e){} try{if(typeof scheduleAuthSync==='function')scheduleAuthSync()}catch(e){} }
+function persist(){ try{const notes={},moods={};companions.forEach(c=>{if(c.notes&&c.notes.length)notes[c.id]=c.notes;if(c.emo)moods[c.id]=c.emo;else if(c.mood)moods[c.id]=c.mood});localStorage.setItem('sweethearts-v2',JSON.stringify({companions:companions.filter(c=>c.custom),threads,notes,moods,profile:userProfile,swipes:swipes,checkInsToday:(typeof checkInsToday!=='undefined'?checkInsToday:{}),customisations:customisations,voiceProfiles:typeof buildVoiceProfiles==='function'?buildVoiceProfiles():{}}))}catch(e){} try{if(typeof scheduleAuthSync==='function')scheduleAuthSync()}catch(e){} }
 function ensureEmo(c){
  if(!c)return {mood:'calm',intensity:1,love:1,affection:0,turnsInMood:0,lastExpr:'',lastExprTurn:-9};
  if(!c.emo){
@@ -1243,15 +1268,16 @@ function renderCustomise(){
  const bs=$('#customBackstory'); if(bs)bs.value=current.backstory||'';
  const vb=$('#customVibe'); if(vb)vb.value=current.vibe||'';
  const ac=$('#customAccent'); if(ac)ac.value=current.accentOverride||'';
+ const vs=$('#customVoiceStyle'); if(vs)vs.value=current.voiceStyle||'';
  const st=$('#customStatus'); if(st)st.textContent='';
 }
 function saveCustomise(){
  if(!current)return;
- const cu={portrait:chosenCustomPortrait||current.portrait||portraitFor(current),traits:Array.from(customTraitSet),backstory:($('#customBackstory')?$('#customBackstory').value.trim():''),vibe:($('#customVibe')?$('#customVibe').value.trim():''),accentOverride:($('#customAccent')?$('#customAccent').value:'')};
+ const cu={portrait:chosenCustomPortrait||current.portrait||portraitFor(current),traits:Array.from(customTraitSet),backstory:($('#customBackstory')?$('#customBackstory').value.trim():''),vibe:($('#customVibe')?$('#customVibe').value.trim():''),accentOverride:($('#customAccent')?$('#customAccent').value:''),voiceStyle:($('#customVoiceStyle')?$('#customVoiceStyle').value:'')};
  customisations[current.id]=cu;
  applyCustomisations();
  persist();
- const st=$('#customStatus'); if(st)st.textContent='Saved — look, traits, backstory and voice setting stay with '+current.name+' on your account after logout and login.';
+ const st=$('#customStatus'); if(st)st.textContent='Saved — look, traits, backstory and voice stay with '+current.name+' on your account after logout and login.';
  const id=current.id; renderDiscover(); renderCast(); renderSaved();
  setTimeout(()=>{if(current&&current.id===id)openChat(id); const st2=$('#customStatus'); if(st2)st2.textContent='Saved — look, traits, backstory and voice setting stay with '+current.name+' on your account after logout and login.';},30);
 }
@@ -1296,7 +1322,7 @@ function cappedStateForSync(){
  const voiceNotes=[],virtualDates=[],album=[];
  companions.forEach(c=>{(th[c.id]||[]).forEach(m=>{if(m.kind==='voice'&&m.from==='them')voiceNotes.push({companionId:c.id,at:m.at||Date.now(),dur:m.dur||'',text:String(m.text||'').slice(0,300)});if(m.kind==='date')virtualDates.push({companionId:c.id,at:m.at||Date.now(),text:String(m.text||'').slice(0,300)});if(m.fav)album.push({companionId:c.id,at:m.at||Date.now(),text:String(m.text||'').slice(0,200)})})});
  const checkIns=Object.keys(typeof checkInsToday!=='undefined'?checkInsToday:{}).map(k=>Object.assign({key:k},(checkInsToday[k]||{})));
- return {v:2,catalogueVersion:'platter-24-v2',savedAt:Date.now(),companions:companions.filter(c=>c.custom),threads:th,notes:notes,moods:moods,profile:userProfile,swipes:swipes,checkInsToday:(typeof checkInsToday!=='undefined'?checkInsToday:{}),customisations:customisations,voiceNotes:voiceNotes,virtualDates:virtualDates,checkIns:checkIns,album:album};
+ return {v:2,catalogueVersion:'platter-24-v2',savedAt:Date.now(),companions:companions.filter(c=>c.custom),threads:th,notes:notes,moods:moods,profile:userProfile,swipes:swipes,checkInsToday:(typeof checkInsToday!=='undefined'?checkInsToday:{}),customisations:customisations,voiceProfiles:buildVoiceProfiles(),voiceNotes:voiceNotes,virtualDates:virtualDates,checkIns:checkIns,album:album};
 }
 function applyCloudState(state){
  if(!state||typeof state!=='object')return false;
